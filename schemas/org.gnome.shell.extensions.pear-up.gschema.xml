@@ -178,6 +178,11 @@
 
     <!-- The floating thumbnail macOS shows after a screenshot. Off by default:
          it is new, and it reads the shell's screenshot notification. -->
+    <key name="screenshot-window-picker" type="b">
+      <default>false</default>
+      <summary>Use Space to choose a screenshot window</summary>
+      <description>In the screenshot area's selection mode, Space switches to windows and clicking a window captures it.</description>
+    </key>
     <key name="screenshot-thumbnail" type="b">
       <default>false</default>
       <summary>Show a floating thumbnail after a screenshot</summary>

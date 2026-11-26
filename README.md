@@ -151,6 +151,9 @@ read Cmd as the Super or Windows key.
 | `Ctrl+Cmd+Q` | Lock the screen |
 | `Ctrl+↑` | Overview, like Mission Control |
 
+**Screenshot Window Selection**, under Keyboard → Screenshots, makes Space switch from area selection
+to windows. Click a window preview to save it, or use Enter to capture the keyboard selection.
+
 Screenshots land in `~/Pictures/Screenshots`, and `Print` keeps working alongside. With Floating
 Thumbnail on (off by default, in the same group), each shot shrinks from where it was taken into a small
 card in the bottom right corner, beside the dock, as on macOS: it stays five seconds, longer while the
@@ -223,6 +226,15 @@ the page moves as far as on a Mac, and follows it; GNOME's apps' 2.5 and two slo
 too. It writes two lines (or the one key) and takes only those out again; a file that already has an
 `--enable-features` of its own is left alone and named. It takes effect when the app restarts.
 Electron apps read no flags file and get the feature with Electron 45.
+
+**Shared trackpad scrolling.** Keyboard → Trackpad → **Mac Scroll Engine (Experimental)**
+lets Pear Up's libinput plugin produce the scroll and glide across apps. It takes effect at the next
+login. Apps can still render different scroll distances, and the browser speed controls still apply.
+
+**Framework 13 speaker EQ.** General → Sound offers the three-band speaker preset on the AMD Ryzen
+AI 300 Framework Laptop 13. With the built-in speakers selected and Easy Effects 8 installed from
+Flathub, **Set Up** configures the speaker route, an empty preset for other outputs, and login
+startup. Compare with Bypass in Easy Effects.
 
 **macOS momentum in Firefox.** Firefox runs its own glide after a flick, and by default it slows by
 0.2% a millisecond down to 0.01 px/ms, coasting on for seconds where a Mac stops within about one. macOS Momentum in

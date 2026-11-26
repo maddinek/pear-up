@@ -13,6 +13,7 @@ import { ShellTweaks, SHELL_TWEAK_KEYS } from './shellTweaks.js';
 import { SmoothBrightness, SMOOTH_BRIGHTNESS_KEY } from './smoothBrightness.js';
 import { SpacesSpring, SPACES_SPRING_KEY } from './spacesSpring.js';
 import { ScreenshotThumbnail, SCREENSHOT_THUMBNAIL_KEY } from './screenshotThumbnail.js';
+import { ScreenshotWindowPicker } from './screenshotWindowPicker.js';
 import { WindowAnimations, WINDOW_ANIMATIONS_KEY } from './windowAnimations.js';
 import { SteamButtonsKeeper, STEAM_BUTTONS_KEY } from './steamButtons.js';
 import { childSignals, quitApp } from './util.js';
@@ -272,6 +273,10 @@ export default class GlobalMenuExtension extends Extension {
         // Spaces move on macOS.
         this._guard('putting desktop switching on a spring', () => {
             this._spacesSpring = new SpacesSpring(this.metadata.uuid, this._settings);
+        });
+
+        this._guard('configuring screenshot window selection', () => {
+            this._screenshotWindowPicker = new ScreenshotWindowPicker(this._settings);
         });
 
         // The floating thumbnail after a screenshot, bottom right.
@@ -1305,6 +1310,9 @@ export default class GlobalMenuExtension extends Extension {
 
         this._guard('taking desktop switching off its spring', () => this._spacesSpring?.destroy());
         this._spacesSpring = null;
+
+        this._guard('restoring screenshot window selection', () => this._screenshotWindowPicker?.destroy());
+        this._screenshotWindowPicker = null;
 
         // Takes away a thumbnail still showing, and the notification it held back.
         this._guard('removing the screenshot thumbnail', () => this._screenshotThumbnail?.destroy());
