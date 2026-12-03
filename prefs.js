@@ -292,6 +292,8 @@ const BROWSER_SCROLL_BROWSERS = [
 ];
 const BROWSER_SCROLL_DESKTOP_APPS = [
     { name: 'ChatGPT', desktop: 'chatgpt.desktop' },
+    { name: 'Brave', desktop: 'com.brave.Browser.desktop' },
+    { name: 'Brave', desktop: 'brave-browser.desktop' },
 ];
 // `mac`: macFactor() at the plugin's speed, so the page moves as far as on a
 // Mac; it follows the plugin's speed when that changes.
