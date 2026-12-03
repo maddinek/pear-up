@@ -82,28 +82,47 @@ const SWIPE_DISTANCE = 30;
 // still taken as being about this shot.
 const FILE_REPORT_US = 3 * GLib.USEC_PER_SEC;
 
-// Clips the picture to the card's rounded corners. St rounds a widget's
-// background but not what is drawn inside it.
-const RoundedClip = GObject.registerClass(
-class PearUpRoundedClip extends Shell.GLSLEffect {
-    vfunc_build_pipeline() {
-        const hook = (Cogl.SnippetHook ?? Shell.SnippetHook).FRAGMENT;
-        this.add_glsl_snippet(hook,
-            'uniform vec2 pearup_size;\nuniform float pearup_radius;\n',
-            `vec2 p = cogl_tex_coord0_in.xy * pearup_size;
-             vec2 q = min(p, pearup_size - p);
-             if (q.x < pearup_radius && q.y < pearup_radius) {
-                 float d = length(vec2(pearup_radius) - q);
-                 cogl_color_out *= clamp(pearup_radius - d + 0.5, 0.0, 1.0);
-             }`,
-            false);
-    }
+const ROUNDED_CLIP_DECLS = 'uniform vec2 pearup_size;\nuniform float pearup_radius;\n';
+const ROUNDED_CLIP_CODE =
+    `vec2 p = cogl_tex_coord0_in.xy * pearup_size;
+     vec2 q = min(p, pearup_size - p);
+     if (q.x < pearup_radius && q.y < pearup_radius) {
+         float d = length(vec2(pearup_radius) - q);
+         cogl_color_out *= clamp(pearup_radius - d + 0.5, 0.0, 1.0);
+     }`;
 
-    setShape(width, height, radius) {
-        this.set_uniform_float(this.get_uniform_location('pearup_size'), 2, [width, height]);
-        this.set_uniform_float(this.get_uniform_location('pearup_radius'), 1, [radius]);
-    }
-});
+// Clips the picture to the card's rounded corners. St rounds a widget's
+// background but not what is drawn inside it. GNOME 51 replaced
+// Shell.GLSLEffect with Clutter.ShaderEffect.
+const RoundedClip = Shell.GLSLEffect
+    ? GObject.registerClass(
+        class PearUpRoundedClip extends Shell.GLSLEffect {
+            vfunc_build_pipeline() {
+                const hook = (Cogl.SnippetHook ?? Shell.SnippetHook).FRAGMENT;
+                this.add_glsl_snippet(hook, ROUNDED_CLIP_DECLS, ROUNDED_CLIP_CODE, false);
+            }
+
+            setShape(width, height, radius) {
+                this.set_uniform_float(this.get_uniform_location('pearup_size'), 2, [width, height]);
+                this.set_uniform_float(this.get_uniform_location('pearup_radius'), 1, [radius]);
+            }
+        })
+    : Clutter.ShaderEffect
+        ? GObject.registerClass(
+            class PearUpRoundedClip extends Clutter.ShaderEffect {
+                vfunc_get_static_snippet() {
+                    const snippet = Cogl.Snippet.new(Cogl.SnippetHook.FRAGMENT, ROUNDED_CLIP_DECLS, '');
+                    snippet.set_post(ROUNDED_CLIP_CODE);
+                    return snippet;
+                }
+
+                setShape(width, height, radius) {
+                    this.set_uniform_float('pearup_size', 2, [width, height]);
+                    this.set_uniform_float('pearup_radius', 1, [radius]);
+                    this.queue_repaint();
+                }
+            })
+        : null;
 
 // A source's themed icon. Read from the icon itself: GNOME 50's iconName getter
 // looks at a property sources do not have, and always says null.
@@ -259,13 +278,15 @@ class Thumbnail {
         });
         picture.set_content_scaling_filters(
             Clutter.ScalingFilter.TRILINEAR, Clutter.ScalingFilter.LINEAR);
-        try {
-            const clip = new RoundedClip();
-            clip.setShape(width, height, RADIUS);
-            picture.add_effect(clip);
-        } catch (e) {
-            // Square corners inside the rounded frame, then.
-            owner.warnOnce('rounding the screenshot thumbnail', e);
+        if (RoundedClip) {
+            try {
+                const clip = new RoundedClip();
+                clip.setShape(width, height, RADIUS);
+                picture.add_effect(clip);
+            } catch (e) {
+                // Square corners inside the rounded frame, then.
+                owner.warnOnce('rounding the screenshot thumbnail', e);
+            }
         }
         this.actor.add_child(picture);
         this.actor.add_child(new St.Widget({
