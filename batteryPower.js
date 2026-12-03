@@ -197,6 +197,21 @@ export async function inspectPowerState(cancellable = null) {
     const sleepDropins = listConfFiles(SLEEP_DROPIN_DIR);
     const logindDropins = listConfFiles(LOGIND_DROPIN_DIR);
 
+    const externalCriticalDropins = upowerDropins.filter(name => {
+        const full = GLib.build_filenamev([UPOWER_DROPIN_DIR, name]);
+        if (full === UPOWER_DROPIN_PATH)
+            return false;
+        const text = readTextSync(full);
+        return text !== null && /^\s*CriticalPowerAction\s*=/m.test(text);
+    });
+    const safeSleepLockDropins = sleepDropins.filter(name => {
+        const full = GLib.build_filenamev([SLEEP_DROPIN_DIR, name]);
+        if (full === SLEEP_DROPIN_PATH)
+            return false;
+        const text = readTextSync(full);
+        return text !== null && /^\s*AllowHibernation\s*=\s*no\b/im.test(text);
+    });
+
     const warnings = evaluatePowerHealth({
         criticalAction,
         canHibernate,
@@ -219,6 +234,8 @@ export async function inspectPowerState(cancellable = null) {
         upowerDropins,
         sleepDropins,
         logindDropins,
+        externalCriticalDropins,
+        safeSleepLockDropins,
         warnings,
     };
 }
@@ -304,6 +321,7 @@ export function healthServiceUnitContent(doctorPath) {
         '',
         '[Service]',
         'Type=oneshot',
+        'ExecStartPre=/usr/bin/sleep 5',
         `ExecStart=/usr/bin/env bash "${doctorPath.replace(/"/g, '\\"')}"`,
         '',
         '[Install]',

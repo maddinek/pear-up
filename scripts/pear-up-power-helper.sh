@@ -71,6 +71,14 @@ enable_lid_hibernate() {
         die "active disk swap (${swap_gib} GiB) is less than 95% of RAM (${mem_gib} GiB); refusing to enable closed-lid hibernate"
     fi
 
+    local conf
+    for conf in /etc/systemd/sleep.conf.d/*.conf; do
+        [[ -f "$conf" && "$conf" != "$SLEEP_DROPIN" ]] || continue
+        if grep -qEi '^[[:space:]]*AllowHibernation[[:space:]]*=[[:space:]]*no\b' "$conf"; then
+            die "hibernation is locked off by $(basename "$conf"); remove that safe-sleep lock first"
+        fi
+    done
+
     mkdir -p /etc/systemd/sleep.conf.d /etc/systemd/logind.conf.d
     cat > "$SLEEP_DROPIN" <<'EOF'
 # Managed by Pear Up (General → On Battery → Closed-Lid Hibernate)

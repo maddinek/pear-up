@@ -4649,6 +4649,10 @@ export default class GlobalMenuPreferences extends ExtensionPreferences {
                     criticalRow.set_subtitle(
                         'Warning: UPower critical action is Sleep without hibernation (risk of silent 0% power-off). ' +
                         'Apply writes /etc/UPower/UPower.conf.d/50-pear-up-critical.conf (Hibernate at 5%, critical at 10%).');
+                } else if (state.externalCriticalDropins?.length > 0) {
+                    const fallbackNote = state.canHibernate !== 'yes' ? ' (hibernation currently disabled)' : '';
+                    criticalRow.set_subtitle(
+                        `Configured via ${state.externalCriticalDropins.join(', ')}. Live UPower action: ${actionText}${fallbackNote}.`);
                 } else {
                     criticalRow.set_subtitle(
                         `Live UPower critical action: ${actionText}. Apply writes a UPower drop-in for Hibernate at 5% (critical at 10%).`);
@@ -4658,6 +4662,7 @@ export default class GlobalMenuPreferences extends ExtensionPreferences {
             const swapText = state.memTotalKb > 0
                 ? `${formatGiB(state.diskSwapKb)} disk swap / ${formatGiB(state.memTotalKb)} RAM`
                 : 'swap status unavailable';
+            const lockedBy = state.safeSleepLockDropins ?? [];
             if (state.pearUpLidHibernateInstalled) {
                 lidButton.set_label('Disable');
                 lidButton.remove_css_class('suggested-action');
@@ -4667,9 +4672,12 @@ export default class GlobalMenuPreferences extends ExtensionPreferences {
             } else {
                 lidButton.set_label('Enable');
                 lidButton.add_css_class('suggested-action');
-                lidButton.set_sensitive(!busy && state.swapReady);
+                lidButton.set_sensitive(!busy && state.swapReady && lockedBy.length === 0);
                 if (errorNote) {
                     lidRow.set_subtitle(errorNote);
+                } else if (lockedBy.length > 0) {
+                    lidRow.set_subtitle(
+                        `Paused by ${lockedBy.join(', ')} (AllowHibernation=no; ${swapText}). Remove that safe-sleep lock after testing hibernation.`);
                 } else if (state.swapReady) {
                     lidRow.set_subtitle(
                         `Ready (${swapText}). Sleeps with lid closed, then hibernates after 2 hours to prevent battery drain.`);

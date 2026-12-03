@@ -37,12 +37,19 @@ HELPER_UUIDS=(
     "Vitals@CoreCoding.com"
     "dash-to-dock@micxgx.gmail.com"
     "blur-my-shell@aunetx"
-    "compiz-alike-magic-lamp-effect@hermes83.github.io"
+    "compiz-alike-magic-lamp-effect@hermes83.github.com"
 )
 
 HOME_DIR="${PEAR_UP_HOME:-$HOME}"
 CONFIG_DIR="${XDG_CONFIG_HOME:-$HOME_DIR/.config}"
 USER_EXT_DIR="${PEAR_UP_EXTENSIONS_DIR:-${XDG_DATA_HOME:-$HOME_DIR/.local/share}/gnome-shell/extensions}"
+if [[ -n "${PEAR_UP_SYSTEM_EXTENSIONS_DIR+x}" ]]; then
+    SYSTEM_EXT_DIR="$PEAR_UP_SYSTEM_EXTENSIONS_DIR"
+elif [[ -z "${PEAR_UP_EXTENSIONS_DIR:-}" ]]; then
+    SYSTEM_EXT_DIR="/usr/share/gnome-shell/extensions"
+else
+    SYSTEM_EXT_DIR=""
+fi
 EGO_BASE_URL="${PEAR_UP_EGO_BASE_URL:-https://extensions.gnome.org}"
 PROC_MEMINFO="${PEAR_UP_PROC_MEMINFO:-/proc/meminfo}"
 PROC_SWAPS="${PEAR_UP_PROC_SWAPS:-/proc/swaps}"
@@ -120,6 +127,9 @@ check_extensions() {
     local uuid meta
     for uuid in "${HELPER_UUIDS[@]}"; do
         meta="$USER_EXT_DIR/$uuid/metadata.json"
+        if [[ ! -f "$meta" && -n "$SYSTEM_EXT_DIR" && -f "$SYSTEM_EXT_DIR/$uuid/metadata.json" ]]; then
+            meta="$SYSTEM_EXT_DIR/$uuid/metadata.json"
+        fi
         [[ -f "$meta" ]] || continue
         if metadata_supports_major "$meta" "$major"; then
             echo "OK: $uuid supports GNOME $major"
@@ -279,10 +289,14 @@ reconcile_user_configs() {
         shortcuts="$(sed -n 's/^local SHORTCUTS = \(true\|false\)$/\1/p' "$lua_file" | head -n 1)"
         shortcut_keys="$(sed -n 's/^local SHORTCUT_KEYS = "\([A-Za-z0-9_ ]*\)"$/\1/p' "$lua_file" | head -n 1)"
 
-        if [[ "$insert_copy" == "true" ]] && schema_exists "org.gnome.Ptyxis.Shortcuts"; then
-            ensure_ptyxis_accel "copy-clipboard" "<ctrl>Insert" "<ctrl><shift>c|<ctrl>Insert"
-            ensure_ptyxis_accel "paste-clipboard" "<shift>Insert" "<ctrl><shift>v|<shift>Insert"
-            if [[ "$shortcuts" == "true" && " $shortcut_keys " == *" EQUAL "* ]]; then
+        if [[ "$shortcuts" == "true" ]] && schema_exists "org.gnome.Ptyxis.Shortcuts"; then
+            if [[ "$insert_copy" == "true" && " $shortcut_keys " == *" C "* ]]; then
+                ensure_ptyxis_accel "copy-clipboard" "<ctrl>Insert" "<ctrl><shift>c|<ctrl>Insert"
+            fi
+            if [[ "$insert_copy" == "true" && " $shortcut_keys " == *" V "* ]]; then
+                ensure_ptyxis_accel "paste-clipboard" "<shift>Insert" "<ctrl><shift>v|<shift>Insert"
+            fi
+            if [[ " $shortcut_keys " == *" EQUAL "* ]]; then
                 ensure_ptyxis_accel "zoom-in" "<ctrl>equal" "<ctrl>plus|<ctrl>equal"
             fi
         fi

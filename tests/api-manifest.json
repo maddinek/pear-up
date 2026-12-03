@@ -19,7 +19,9 @@
   "introspected": {
     "Clutter": [
       "KEY_Escape",
+      "KEY_space",
       "EventType",
+      "ModifierType",
       "KEY_Control_L",
       "KEY_Shift_L",
       "KEY_Alt_L",
@@ -29,8 +31,9 @@
       "ActorAlign",
       "Orientation",
       "EVENT_STOP",
-      "get_default_backend",
+      "EVENT_PROPAGATE",
       "Actor",
+      "Stage",
       "Clone",
       "Timeline",
       "ContentGravity",
@@ -60,8 +63,7 @@
       "WindowTracker",
       "AppUsage",
       "ActionMode",
-      "AppState",
-      "GLSLEffect"
+      "AppState"
     ],
     "Graphene": [
       "Point3D"
@@ -118,8 +120,9 @@
       "",
       "Reported per version rather than asserted, so the split stays visible."
     ],
-    "Clutter": ["ClickGesture", "CursorType"],
-    "Meta": ["Cursor"]
+    "Clutter": ["ClickGesture", "CursorType", "get_default_backend", "ShaderEffect"],
+    "Meta": ["Cursor"],
+    "Shell": ["GLSLEffect"]
   },
 
   "methods": {
@@ -187,10 +190,8 @@
     "Shell.Global": [
       "get_pointer"
     ],
-    "Shell.GLSLEffect": [
-      "add_glsl_snippet",
-      "get_uniform_location",
-      "set_uniform_float"
+    "Clutter.Stage": [
+      "get_event_actor"
     ],
     "Shell.AppUsage": [
       "get_most_used"
@@ -394,7 +395,10 @@
     "screenshotUI",
     "_getSelectedGeometry",
     "_windowButton",
+    "_selectionButton",
+    "_shotButton",
     "_windowSelectors",
+    "_onCaptureButtonClicked",
     "addTopChrome",
     "captureScreenshot"
   ],

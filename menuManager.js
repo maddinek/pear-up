@@ -141,7 +141,6 @@ const TopLevelMenuButton = GObject.registerClass(
       if (titleLabel.clutter_text)
           titleLabel.clutter_text.ellipsize = Pango.EllipsizeMode.NONE;
       titleLabel.add_style_class_name('panel-button-label');
-      titleLabel.set_style('max-width: none;');
       this.x_expand = false;
 
       // The items are not built here. The bar is built for every app that
@@ -500,7 +499,8 @@ const TopLevelMenuButton = GObject.registerClass(
             return this._virtualDevice;
 
         try {
-            let seat = Clutter.get_default_backend().get_default_seat();
+            const backend = global.stage?.context?.get_backend?.() ?? Clutter.get_default_backend?.();
+            const seat = backend.get_default_seat();
             this._virtualDevice = seat.create_virtual_device(
                 Clutter.InputDeviceType.KEYBOARD_DEVICE);
         } catch (e) {

@@ -21,9 +21,10 @@ const EXTENSION_STATE_OUT_OF_DATE = 4;
 
 const HELPER_UUIDS = [
     'rounded-window-corners@fxgn',
+    'Vitals@CoreCoding.com',
     'dash-to-dock@micxgx.gmail.com',
     'blur-my-shell@aunetx',
-    'compiz-alike-magic-lamp-effect@hermes83.github.io',
+    'compiz-alike-magic-lamp-effect@hermes83.github.com',
 ];
 
 const BROWSER_SCROLL_COMMENT = '# Pear Up: touchpad scrolling at macOS’s or GNOME’s scale (Keyboard → Trackpad)';
@@ -286,12 +287,14 @@ export class SelfHeal {
             const keysMatch = luaText.match(/^local SHORTCUT_KEYS = "([A-Za-z0-9_ ]*)"$/m);
             const keyTokens = new Set((keysMatch?.[1] ?? '').split(/\s+/).filter(Boolean));
 
-            if (insertCopy) {
+            if (shortcuts) {
                 const ptyxis = lookupSettings('org.gnome.Ptyxis.Shortcuts');
                 if (ptyxis) {
-                    this._ensurePipeAccel(ptyxis, 'copy-clipboard', '<ctrl>Insert', '<ctrl><shift>c|<ctrl>Insert');
-                    this._ensurePipeAccel(ptyxis, 'paste-clipboard', '<shift>Insert', '<ctrl><shift>v|<shift>Insert');
-                    if (shortcuts && keyTokens.has('EQUAL'))
+                    if (insertCopy && keyTokens.has('C'))
+                        this._ensurePipeAccel(ptyxis, 'copy-clipboard', '<ctrl>Insert', '<ctrl><shift>c|<ctrl>Insert');
+                    if (insertCopy && keyTokens.has('V'))
+                        this._ensurePipeAccel(ptyxis, 'paste-clipboard', '<shift>Insert', '<ctrl><shift>v|<shift>Insert');
+                    if (keyTokens.has('EQUAL'))
                         this._ensurePipeAccel(ptyxis, 'zoom-in', '<ctrl>equal', '<ctrl>plus|<ctrl>equal');
                 }
             }

@@ -26,6 +26,12 @@ echo "--------------------------------------------------"
 echo "🧹 Removing Pear Up ($EXTENSION_UUID)"
 echo "--------------------------------------------------"
 
+# Source undo helpers BEFORE deleting $EXTENSION_DIR: when uninstall.sh is
+# invoked from the installed extension directory itself, removing $EXTENSION_DIR
+# first would delete scripts/lib/gsettings-undo.sh before it can be sourced.
+DIR_OF_THIS_SCRIPT="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+source "$DIR_OF_THIS_SCRIPT/scripts/lib/gsettings-undo.sh"
+
 gnome-extensions disable "$EXTENSION_UUID" 2>/dev/null || true
 rm -rf "$EXTENSION_DIR"
 
@@ -85,10 +91,8 @@ fi
 # anything else means the user has touched them since, and we leave them alone.
 #
 # The helpers live in their own file so tests/check-uninstall.sh can exercise
-# them against a fake gsettings without running any of this script.
-
-DIR_OF_THIS_SCRIPT="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-source "$DIR_OF_THIS_SCRIPT/scripts/lib/gsettings-undo.sh"
+# them against a fake gsettings without running any of this script (sourced
+# above, before $EXTENSION_DIR is removed).
 
 D2D_SCHEMA="org.gnome.shell.extensions.dash-to-dock"
 D2D_UUID="dash-to-dock@micxgx.gmail.com"
