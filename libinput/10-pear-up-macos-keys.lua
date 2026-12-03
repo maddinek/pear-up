@@ -18,19 +18,21 @@
 --   Cmd+C, V, X …    Ctrl+C, V, X …         copy, paste, cut, address bar,
 --                                           zoom, preferences …; with Shift
 --                                           too, so Cmd+Shift+Z redoes
---   Cmd+C           Ctrl+Insert            copy, with INSERT_COPY on
---   Cmd+V           Shift+Insert           paste, with INSERT_COPY on
+--   Cmd+C           Ctrl+Insert            copy, with INSERT_COPY on (while
+--                                           Cmd+V stays Ctrl+V so apps paste
+--                                           CLIPBOARD rather than PRIMARY)
 --
 -- Each of the three can be switched off, below. Everything else is left as
 -- it is: Option, Cmd or Ctrl tapped alone, with any other key, or together
 -- (Cmd+Option+←, Ctrl+Shift+←, which Linux apps take as select by word);
 -- Cmd+Q, which Pear Up quits apps with in the shell; ↑ and ↓; and any key
 -- not on the Cmd list. Without INSERT_COPY, in a terminal Cmd+C is Ctrl+C,
--- which interrupts rather than copies. With it, Ctrl+Insert copies, and
--- Shift+Insert pastes; Pear Up configures Ptyxis to paste the clipboard,
--- since VTE otherwise pastes PRIMARY. Nothing here knows the app in front.
--- Cmd+Shift+C/V still send Ctrl+Shift+C/V, and Cmd+X stays Ctrl+X: the
--- alternative, Shift+Delete, permanently deletes files in file managers.
+-- which interrupts rather than copies. With it, plain Cmd+C sends Ctrl+Insert
+-- while Cmd+V stays Ctrl+V: Chromium and Electron bind Shift+Insert to X11/
+-- Wayland PRIMARY selection rather than CLIPBOARD, whereas Ctrl+V always
+-- pastes CLIPBOARD everywhere and Pear Up binds <ctrl>v in Ptyxis (plus IDE
+-- terminal paste) alongside <ctrl>Insert. Nothing here knows the app in front.
+-- Cmd+Shift+C/V still send Ctrl+Shift+C/V, and Cmd+X stays Ctrl+X.
 --
 -- Option is the key GNOME takes as Alt and Cmd the one it takes as Super. On
 -- an Apple keyboard those are the keys printed so. On a PC keyboard with
@@ -70,11 +72,9 @@
 -- before the arrow, Ctrl before the arrow — and libinput ends with what the
 -- keyboard holds, never a modifier left down. A translation whose modifier
 -- is let go while its key is still held ends there, and the key goes on as
--- a plain one, as it does on macOS. C/V sent as Insert are the exception:
+-- a plain one, as it does on macOS. C sent as Insert is the exception:
 -- letting Cmd go lets go of Insert with it, since a bare Insert held would
--- repeat and toggle overwrite, and the key's own release is then dropped. With INSERT_COPY, left Shift is
--- managed like Ctrl for paste, with a real Shift kept down for as long
--- as the keyboard holds it. A modifier pressed for real while
+-- repeat and toggle overwrite, and the key's own release is then dropped. A modifier pressed for real while
 -- libinput holds it for a translation, Ctrl during Cmd+C, is let go and
 -- pressed again, so that the press is seen.
 --
@@ -116,7 +116,6 @@ local KEY_BACKSPACE = evdev.KEY_BACKSPACE
 local KEY_DELETE = evdev.KEY_DELETE
 local KEY_INSERT = evdev.KEY_INSERT
 local KEY_C = evdev.KEY_C
-local KEY_V = evdev.KEY_V
 
 local ARROWS = { [KEY_LEFT] = true, [KEY_RIGHT] = true }
 local WORD_KEYS = { [KEY_LEFT] = true, [KEY_RIGHT] = true, [KEY_BACKSPACE] = true, [KEY_DELETE] = true }
@@ -147,8 +146,8 @@ end
 
 -- The state of one keyboard. `options` holds swapped, words, desktops, and
 -- shortcuts: the usages Cmd turns into Ctrl, as M.keys gives them.
--- insert_copy opts plain C/V into Insert, only on a device that has both
--- Insert and left Shift; registration checks those before passing it in.
+-- insert_copy opts plain C into Ctrl+Insert, only on a device that has Insert;
+-- registration checks that before passing it in. Cmd+V stays Ctrl+V.
 function M.keyboard(options)
     local option = options.swapped and KEY_LEFTMETA or KEY_LEFTALT
     local cmd = options.swapped and KEY_LEFTALT or KEY_LEFTMETA
@@ -162,19 +161,15 @@ function M.keyboard(options)
         -- The modifiers whose state this plugin tells libinput, rather than
         -- passing on what the keyboard says. The order is the order downs
         -- and ups are sent in.
-        -- Left Shift only with insert_copy, which sends it for paste: without,
-        -- a real Shift passes as it always has.
-        managed = options.insert_copy and { KEY_LEFTCTRL, KEY_LEFTSHIFT, option, cmd }
-            or { KEY_LEFTCTRL, option, cmd },
+        managed = { KEY_LEFTCTRL, option, cmd },
         down = {},     -- usage = true for every key the keyboard holds
         sent = {},     -- usage = true for each managed key libinput holds
         lent = {},     -- option or cmd = true while held and lent
         word = {},     -- arrows held as Ctrl+arrow
         desktop = {},  -- arrows held as Ctrl+Option+arrow
         shortcut = {}, -- keys held as Ctrl+key, including Ctrl+Insert for copy
-        paste = {},    -- keys held as Shift+Insert
-        insert = {},   -- physical C/V sent as Insert until they come up
-        swallow = {},  -- C/V whose Insert ended early: their release is dropped
+        insert = {},   -- physical C sent as Insert until it comes up
+        swallow = {},  -- C whose Insert ended early: its release is dropped
     }
 end
 
@@ -197,13 +192,8 @@ local function translation(kb, usage)
         and not any_down(kb, ALTS_AND_SUPERS) then
         return "desktop"
     end
-    if kb.shortcuts[usage] then
-        if kb.down[kb.cmd] and not ctrl and not any_down(kb, ALTS_AND_SUPERS, kb.cmd) then
-            if kb.insert_copy and usage == KEY_V and not kb.down[KEY_LEFTSHIFT] and not kb.down[KEY_RIGHTSHIFT] then
-                return "paste"
-            end
-            return "shortcut"
-        end
+    if kb.shortcuts[usage] and kb.down[kb.cmd] and not ctrl and not any_down(kb, ALTS_AND_SUPERS, kb.cmd) then
+        return "shortcut"
     end
     return nil
 end
@@ -212,8 +202,6 @@ end
 local function wanted(kb, usage)
     if usage == KEY_LEFTCTRL then
         return (kb.down[usage] or next(kb.word) ~= nil or next(kb.shortcut) ~= nil) and true or false
-    elseif usage == KEY_LEFTSHIFT then
-        return (kb.down[usage] or next(kb.paste) ~= nil) and true or false
     elseif usage == kb.option then
         return (kb.down[usage] and not kb.lent[usage]) or next(kb.desktop) ~= nil
     end
@@ -256,7 +244,6 @@ local function finish(kb, modifier)
     if modifier == kb.cmd or modifier == nil then
         kb.lent[kb.cmd] = nil
         kb.shortcut = {}
-        kb.paste = {}
     end
     if modifier == nil then
         kb.desktop = {}
@@ -264,14 +251,13 @@ local function finish(kb, modifier)
 end
 
 local function is_managed(kb, usage)
-    return usage == KEY_LEFTCTRL or (usage == KEY_LEFTSHIFT and kb.insert_copy)
-        or usage == kb.option or usage == kb.cmd
+    return usage == KEY_LEFTCTRL or usage == kb.option or usage == kb.cmd
 end
 
--- C and V, and a real Insert as well, can overlap. libinput has only one
--- Insert to hold: another press is an up/down pair so the new chord is seen,
--- and only the last release lets it go. The physical-to-sent key choice
--- outlives finish(), which ends modifiers but cannot change a held key.
+-- Translated C and a real Insert can overlap. libinput has only one Insert to
+-- hold: another press is an up/down pair so the new chord is seen, and only
+-- the last release lets it go. The physical-to-sent key choice outlives
+-- finish(), which ends modifiers but cannot change a held key.
 local function insert_held(kb, except)
     for usage in pairs(kb.insert) do
         if usage ~= except then
@@ -281,17 +267,17 @@ local function insert_held(kb, except)
     return except ~= KEY_INSERT and kb.down[KEY_INSERT] or false
 end
 
--- Lets go of the Insert of every C/V whose translation is over, or with
--- `all` of every one: Cmd let go, another key, or a new Insert chord. A bare
--- Insert must not stay down, since GNOME repeats a held key itself and each
--- repeat would toggle overwrite in a text editor. The key itself is still
--- held, so its release is dropped later, as it was sent already. `pressed`,
--- a real Insert just going down, is not one that holds it.
+-- Lets go of the Insert of a C whose translation is over, or with `all` right
+-- away: Cmd let go, another key, or a new chord. A bare Insert must not stay
+-- down, since GNOME repeats a held key itself and each repeat would toggle
+-- overwrite in a text editor. The key itself is still held, so its release is
+-- dropped later, as it was sent already. `pressed`, a real Insert just going
+-- down, is not one that holds it.
 local function end_inserts(kb, out, all, pressed)
     local ended = false
     for usage in pairs(kb.insert) do
-        if all or not (kb.shortcut[usage] or kb.paste[usage]) then
-            kb.insert[usage], kb.shortcut[usage], kb.paste[usage] = nil, nil, nil
+        if all or not kb.shortcut[usage] then
+            kb.insert[usage], kb.shortcut[usage] = nil, nil
             kb.swallow[usage] = true
             ended = true
         end
@@ -306,7 +292,7 @@ local function key(kb, out, usage, value)
     if value == 2 then
         -- The kernel's key repeat, which libinput ignores and GNOME does
         -- itself. A managed key libinput is not holding has none, and nor
-        -- does a C/V whose Insert was let go early.
+        -- does a C whose Insert was let go early.
         if kb.insert[usage] then
             out[#out + 1] = { usage = KEY_INSERT, value = value }
         elseif kb.swallow[usage] then
@@ -323,16 +309,18 @@ local function key(kb, out, usage, value)
         local kind = translation(kb, usage)
         if kind then
             kb[kind][usage] = true
-            if kind == "paste" or (kind == "shortcut" and kb.insert_copy and usage == KEY_C
-                and not kb.down[KEY_LEFTSHIFT] and not kb.down[KEY_RIGHTSHIFT]) then
-                -- A new copy or paste ends the one still held, so Cmd+C held
-                -- and then V is Shift+Insert alone, not Ctrl+Shift+Insert.
+            if kind == "shortcut" and kb.insert_copy and usage == KEY_C
+                and not kb.down[KEY_LEFTSHIFT] and not kb.down[KEY_RIGHTSHIFT] then
                 end_inserts(kb, out, true, usage)
                 kb.insert[usage] = true
+            elseif next(kb.insert) ~= nil then
+                -- Rolling from Cmd+C onto Cmd+V (or any other shortcut) ends
+                -- Insert first so V sees Ctrl+V alone, not Ctrl+Insert+V.
+                end_inserts(kb, out, true, usage)
             end
             if kind == "word" then
                 kb.lent[kb.option] = true
-            elseif kind == "shortcut" or kind == "paste" then
+            elseif kind == "shortcut" then
                 kb.lent[kb.cmd] = true
             end
         elseif not SHIFTS[usage] then
@@ -363,7 +351,6 @@ local function key(kb, out, usage, value)
     local swallowed = kb.swallow[usage]
     kb.insert[usage], kb.swallow[usage] = nil, nil
     kb.down[usage] = nil
-    kb.paste[usage] = nil
     kb.word[usage], kb.desktop[usage], kb.shortcut[usage] = nil, nil, nil
     if usage == kb.option or usage == kb.cmd then
         finish(kb, usage)
@@ -454,10 +441,9 @@ if libinput then
                 shortcuts[usage] = usages[usage]
             end
         end
-        -- A keyboard without either key keeps the ordinary Ctrl translation,
-        -- rather than having libinput silently drop half of the chord.
+        -- A keyboard without Insert keeps the ordinary Ctrl+C translation.
         local kb = M.keyboard({ swapped = SWAPPED, words = WORDS, desktops = DESKTOPS, shortcuts = shortcuts,
-            insert_copy = INSERT_COPY and usages[KEY_INSERT] and usages[KEY_LEFTSHIFT] })
+            insert_copy = INSERT_COPY and usages[KEY_INSERT] and true or false })
         libinput:log_info("Pear Up macOS keys: " .. device:name())
         device:connect("evdev-frame", function(_, frame)
             if not kb then

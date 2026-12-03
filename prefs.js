@@ -360,14 +360,24 @@ const KEYS_PLUGIN_LINES = {
     SHORTCUT_KEYS: /^local SHORTCUT_KEYS = "([A-Za-z0-9_ ]*)"$/m,
 };
 const KEYS_PLUGIN_SWITCHES = ['WORDS', 'DESKTOPS', 'SHORTCUTS'];
-// Ptyxis captures these before VTE, whose Shift+Insert pastes PRIMARY. Its
-// string-valued shortcuts accept alternatives separated by |, so the user's
-// existing shortcuts stay alongside ours, and the displaced value comes back
-// when Insert copy/paste or app shortcuts are switched off.
+// Ptyxis captures these before VTE. Plain Cmd+C sends Ctrl+Insert while Cmd+V
+// stays Ctrl+V (so browsers and Electron apps paste CLIPBOARD rather than
+// X11/Wayland PRIMARY), so Ptyxis gets <ctrl>Insert for copy and <ctrl>v for
+// paste alongside its existing shortcuts, restored when switched off.
 const PTYXIS_SHORTCUTS_SCHEMA = 'org.gnome.Ptyxis.Shortcuts';
 const PTYXIS_INSERT_SHORTCUTS = [
     ['copy-clipboard', 'C', '<ctrl>Insert'],
-    ['paste-clipboard', 'V', '<shift>Insert'],
+    ['paste-clipboard', 'V', '<ctrl>v'],
+];
+// VS Code-family IDEs (Cursor, Antigravity IDE, Code): integrated xterm.js
+// terminals on Linux bind paste only to Ctrl+Shift+V and copy only to
+// Ctrl+Shift+C, and file explorer copy only to Ctrl+C. Synced into
+// <configDir>/<ide>/User/keybindings.json while Insert copy is active.
+const IDE_CONFIG_DIRS = ['Cursor', 'Antigravity IDE', 'Code'];
+const IDE_INSERT_KEYBINDINGS = [
+    ['C', { key: 'ctrl+insert', command: 'workbench.action.terminal.copySelection', when: 'terminalFocus && terminalTextSelected' }],
+    ['C', { key: 'ctrl+insert', command: 'filesExplorer.copy', when: 'filesExplorerFocus && !inputFocus' }],
+    ['V', { key: 'ctrl+v', command: 'workbench.action.terminal.paste', when: 'terminalFocus' }],
 ];
 // Unshifted Cmd+= sends Ctrl+=; Ptyxis's default zoom-in only binds Ctrl++.
 const PTYXIS_APP_SHORTCUTS = [
@@ -2888,13 +2898,12 @@ export default class GlobalMenuPreferences extends ExtensionPreferences {
             const ptyxis = this._settingsForSchema(PTYXIS_SHORTCUTS_SCHEMA);
             const available = PTYXIS_INSERT_SHORTCUTS.every(([key]) => this._schemaHasKey(ptyxis, key));
             const writable = available && PTYXIS_INSERT_SHORTCUTS.every(([key]) => ptyxis.is_writable(key));
-            return 'Plain Cmd+C/V send Ctrl+Insert and Shift+Insert, for keys on the Cmd list. ' +
-                'Cmd+X and Cmd+Shift+C/V keep their usual translation. Needs macOS Shortcuts in Apps ' +
-                'and a keyboard with Insert and left Shift; otherwise C/V still use Ctrl. ' +
-                (writable ? 'Ptyxis gets alternatives for the clipboard; off puts its shortcuts back.'
+            return 'Plain Cmd+C sends Ctrl+Insert while Cmd+V stays Ctrl+V (so browsers and Electron apps ' +
+                'always paste CLIPBOARD rather than mouse-selected PRIMARY). Cmd+X and Cmd+Shift+C/V keep ' +
+                'their usual translation. Needs macOS Shortcuts in Apps and a keyboard with Insert. ' +
+                (writable ? 'Ptyxis and Cursor / Antigravity IDE terminals get clipboard bindings; off puts them back.'
                     : available ? 'Ptyxis shortcuts are locked and cannot be configured.'
-                        : 'Ptyxis shortcuts are not installed, so no terminal is configured.') +
-                ' Other terminals may paste PRIMARY with Shift+Insert.';
+                        : 'Ptyxis shortcuts are not installed, so Ptyxis is skipped.');
         }
         if (line === 'WORDS') {
             return 'With Shift it selects by word, as on a Mac. Also translates Option+Backspace and ' +
@@ -2921,7 +2930,7 @@ export default class GlobalMenuPreferences extends ExtensionPreferences {
             ? ' Ctrl+Cmd+Q is added to lock the screen while Cmd+L is translated.'
             : '';
         const copy = values.INSERT_COPY
-            ? ' Plain C/V on the list use Insert for copy/paste where the keyboard supports it.'
+            ? ' Plain C on the list uses Ctrl+Insert for copy where the keyboard supports it, while V stays Ctrl+V.'
             : ' In a terminal Cmd+C becomes Ctrl+C, which interrupts rather than copies; ' +
                 'Copy and Paste with Insert offers another way.';
         return `Cmd+${list} act as Ctrl with the same key, also with Shift.${copy}${giveWay}${lock}`;
@@ -3051,15 +3060,17 @@ export default class GlobalMenuPreferences extends ExtensionPreferences {
     _syncAppKeySideEffects(values) {
         const errors = [
             this._syncPtyxisInsertShortcuts(values),
+            this._syncIdeKeybindings(values),
             this._syncLockScreenShortcut(values),
         ].filter(Boolean);
         return errors.length > 0 ? errors.join(' ') : null;
     }
 
-    // The plugin cannot see the app in front, and VTE's Shift+Insert is not
-    // clipboard paste. Ptyxis can capture it first, and zoom-in needs
-    // <ctrl>equal for unshifted Cmd+=. Notes use the v2 displaced-settings
-    // record so switching off restores only keys still holding what we wrote.
+    // The plugin cannot see the app in front. Ptyxis captures <ctrl>Insert and
+    // <ctrl>v before VTE, and zoom-in needs <ctrl>equal for unshifted Cmd+=.
+    // Notes use the v2 displaced-settings record so switching off restores only
+    // keys still holding what we wrote, and upgrades a prior <shift>Insert note
+    // cleanly to <ctrl>v.
     _syncPtyxisInsertShortcuts(values) {
         const settings = this._settingsForSchema(PTYXIS_SHORTCUTS_SCHEMA);
         if (!settings)
@@ -3089,13 +3100,18 @@ export default class GlobalMenuPreferences extends ExtensionPreferences {
                 const current = settings.get_string(key);
                 const on = values?.SHORTCUTS && (!needsInsert || values.INSERT_COPY) && keys.includes(letter);
                 if (on) {
-                    const next = append(current, alternative);
+                    const old = savedKeys[keyId];
+                    const owned = this._holdsApplied(settings, key, old);
+                    const base = owned
+                        ? (old.before === null
+                            ? settings.get_default_value(key).deep_unpack()
+                            : this._parseVariant(old.before).deep_unpack())
+                        : current;
+                    const next = append(base, alternative);
                     if (next === current)
                         continue;
                     if (!settings.is_writable(key))
                         throw new Error(`${key} is locked`);
-                    const old = savedKeys[keyId];
-                    const owned = this._holdsApplied(settings, key, old);
                     savedKeys[keyId] = {
                         before: owned ? old.before : settings.get_user_value(key)?.print(true) ?? null,
                         applied: GLib.Variant.new_string(next).print(true),
@@ -3127,6 +3143,63 @@ export default class GlobalMenuPreferences extends ExtensionPreferences {
                     Object.keys(savedKeys).length > 0 ? { added: [], keys: savedKeys } : null);
             }
         }
+    }
+
+    // Syncs terminal & explorer clipboard rules into installed VS Code-family
+    // IDEs (Cursor, Antigravity IDE, Code) while Insert copy is active, leaving
+    // any user rules intact and removing only Pear Up's rules when switched off.
+    _syncIdeKeybindings(values, configDir = GLib.get_user_config_dir()) {
+        const keys = (values?.SHORTCUT_KEYS ?? '').toUpperCase().split(/\s+/);
+        const isManaged = item => item && typeof item === 'object' &&
+            IDE_INSERT_KEYBINDINGS.some(([, rule]) =>
+                item.key === rule.key && item.command === rule.command && item.when === rule.when);
+        const wanted = IDE_INSERT_KEYBINDINGS
+            .filter(([letter]) => Boolean(values?.SHORTCUTS && values?.INSERT_COPY && keys.includes(letter)))
+            .map(([, rule]) => rule);
+
+        const errors = [];
+        for (const ide of IDE_CONFIG_DIRS) {
+            const ideRoot = GLib.build_filenamev([configDir, ide]);
+            if (!GLib.file_test(ideRoot, GLib.FileTest.IS_DIR))
+                continue;
+            const kbPath = GLib.build_filenamev([ideRoot, 'User', 'keybindings.json']);
+            try {
+                const raw = this._readTextOrNull(kbPath);
+                if (raw === null && wanted.length === 0)
+                    continue;
+                let parsed = [];
+                if (raw !== null) {
+                    const stripped = raw.replace(/^\s*\/\/.*$/gm, '').trim();
+                    parsed = stripped === '' ? [] : JSON.parse(stripped);
+                    if (!Array.isArray(parsed))
+                        continue;
+                }
+                const userItems = parsed.filter(item => !isManaged(item));
+                const next = [...userItems];
+                for (const rule of wanted) {
+                    const exists = next.some(item => item && typeof item === 'object' &&
+                        item.key === rule.key && item.command === rule.command && item.when === rule.when);
+                    if (!exists)
+                        next.push({ ...rule });
+                }
+                if (JSON.stringify(next) === JSON.stringify(parsed))
+                    continue;
+                const file = Gio.File.new_for_path(kbPath);
+                if (next.length === 0 && (raw === null || !/^\s*\/\//m.test(raw))) {
+                    if (raw !== null)
+                        file.delete(null);
+                    continue;
+                }
+                const userDir = GLib.path_get_dirname(kbPath);
+                if (GLib.mkdir_with_parents(userDir, 0o755) !== 0)
+                    throw new Error(`${this._tildePath(userDir)} cannot be created`);
+                const out = `${JSON.stringify(next, null, 4)}\n`;
+                file.replace_contents(new TextEncoder().encode(out), null, false, Gio.FileCreateFlags.NONE, null);
+            } catch (e) {
+                errors.push(`Could not update ${ide} keybindings: ${e.message}`);
+            }
+        }
+        return errors.length > 0 ? errors.join(' ') : null;
     }
 
     // Translating Cmd+L to Ctrl+L eclipses GNOME's Super+L lock shortcut, so

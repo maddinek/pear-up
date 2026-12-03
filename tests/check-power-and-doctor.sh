@@ -57,6 +57,7 @@ FAKE_HOME="$WORK/home"
 FAKE_STATE="$WORK/state"
 FAKE_LOG="$WORK/calls.log"
 mkdir -p "$FAKE_BIN" "$FAKE_HOME/.config/libinput/plugins" \
+    "$FAKE_HOME/.config/Cursor" \
     "$FAKE_HOME/.local/share/gnome-shell/extensions/rounded-window-corners@fxgn" \
     "$FAKE_HOME/.local/share/gnome-shell/extensions/pear-up@maddinek.github.io" \
     "$FAKE_HOME/.var/app/com.brave.Browser/config" \
@@ -146,7 +147,7 @@ cat > "$FAKE_HOME/.var/app/com.brave.Browser/config/brave-flags.conf" <<'FLAGS'
 FLAGS
 
 printf "'<ctrl><shift>c'\n" > "$FAKE_STATE/org.gnome.Ptyxis.Shortcuts|copy-clipboard"
-printf "'<ctrl><shift>v'\n" > "$FAKE_STATE/org.gnome.Ptyxis.Shortcuts|paste-clipboard"
+printf "'<ctrl><shift>v|<shift>Insert'\n" > "$FAKE_STATE/org.gnome.Ptyxis.Shortcuts|paste-clipboard"
 printf "'<ctrl>plus'\n" > "$FAKE_STATE/org.gnome.Ptyxis.Shortcuts|zoom-in"
 printf "['<Super>l']\n" > "$FAKE_STATE/org.gnome.settings-daemon.plugins.media-keys|screensaver"
 printf "false\n" > "$FAKE_STATE/org.gnome.desktop.peripherals.touchpad|natural-scroll"
@@ -211,7 +212,8 @@ check_contains "heal downloads and enables RWC for GNOME 51" "$heal_out" "HEALED
 check_contains "heal invokes gnome-extensions install --force" "$(cat "$FAKE_LOG")" "gnome-extensions install --force"
 check_contains "heal invokes gnome-extensions enable rounded-window-corners@fxgn" "$(cat "$FAKE_LOG")" "gnome-extensions enable rounded-window-corners@fxgn"
 check "heal reconciles Ptyxis copy-clipboard" "$(cat "$FAKE_STATE/org.gnome.Ptyxis.Shortcuts|copy-clipboard")" "<ctrl><shift>c|<ctrl>Insert"
-check "heal reconciles Ptyxis paste-clipboard" "$(cat "$FAKE_STATE/org.gnome.Ptyxis.Shortcuts|paste-clipboard")" "<ctrl><shift>v|<shift>Insert"
+check "heal upgrades Ptyxis paste-clipboard from <shift>Insert to <ctrl>v" "$(cat "$FAKE_STATE/org.gnome.Ptyxis.Shortcuts|paste-clipboard")" "<ctrl><shift>v|<ctrl>v"
+check "heal reconciles Cursor keybindings.json" "$(test -f "$FAKE_HOME/.config/Cursor/User/keybindings.json" && echo yes || echo no)" "yes"
 check "heal reconciles Ptyxis zoom-in" "$(cat "$FAKE_STATE/org.gnome.Ptyxis.Shortcuts|zoom-in")" "<ctrl>plus|<ctrl>equal"
 check "heal reconciles screensaver fallback" "$(cat "$FAKE_STATE/org.gnome.settings-daemon.plugins.media-keys|screensaver")" "['<Super>l', '<Super><Control>q']"
 check_contains "heal syncs native brave-flags.conf" "$(cat "$FAKE_HOME/.config/brave-flags.conf")" "scroll_scaling_factor/1.5"

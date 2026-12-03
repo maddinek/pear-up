@@ -134,10 +134,43 @@ if $RESET_SETTINGS; then
         remove_alternative org.gnome.Ptyxis.Shortcuts copy-clipboard '<ctrl>Insert'
     fi
     if [[ "$displaced_settings" == *'org.gnome.Ptyxis.Shortcuts:paste-clipboard'* ]]; then
+        remove_alternative org.gnome.Ptyxis.Shortcuts paste-clipboard '<ctrl>v'
         remove_alternative org.gnome.Ptyxis.Shortcuts paste-clipboard '<shift>Insert'
     fi
     if [[ "$displaced_settings" == *'org.gnome.Ptyxis.Shortcuts:zoom-in'* ]]; then
         remove_alternative org.gnome.Ptyxis.Shortcuts zoom-in '<ctrl>equal'
+    fi
+
+    if command -v python3 >/dev/null 2>&1; then
+        python3 - "${XDG_CONFIG_HOME:-$HOME/.config}" <<'PY' 2>/dev/null || true
+import json, os, re, sys
+config_dir = sys.argv[1]
+MANAGED = {
+    ('ctrl+insert', 'workbench.action.terminal.copySelection', 'terminalFocus && terminalTextSelected'),
+    ('ctrl+insert', 'filesExplorer.copy', 'filesExplorerFocus && !inputFocus'),
+    ('ctrl+v', 'workbench.action.terminal.paste', 'terminalFocus'),
+}
+for ide in ('Cursor', 'Antigravity IDE', 'Code'):
+    kb_path = os.path.join(config_dir, ide, 'User', 'keybindings.json')
+    if not os.path.isfile(kb_path):
+        continue
+    try:
+        raw = open(kb_path, 'r', encoding='utf-8').read()
+        stripped = re.sub(r'^\s*//.*$', '', raw, flags=re.M).strip()
+        parsed = [] if stripped == '' else json.loads(stripped)
+    except Exception:
+        continue
+    if not isinstance(parsed, list):
+        continue
+    kept = [x for x in parsed if not (isinstance(x, dict) and (x.get('key'), x.get('command'), x.get('when')) in MANAGED)]
+    if kept == parsed:
+        continue
+    if not kept and not re.search(r'^\s*//', raw, flags=re.M):
+        os.remove(kb_path)
+    else:
+        with open(kb_path, 'w', encoding='utf-8') as f:
+            f.write(json.dumps(kept, indent=4) + '\n')
+PY
     fi
 
     # Outright overwrites: reset only if untouched since prefs wrote them.

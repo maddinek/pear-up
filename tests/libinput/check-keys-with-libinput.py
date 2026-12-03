@@ -303,23 +303,18 @@ def insert_scenarios(option, cmd):
     cases += [
         ('Insert copy, Cmd released first', k('CMD C -CMD +C -C'),
          k('CMD-down LEFTCTRL-down CMD-up INSERT-down INSERT-up LEFTCTRL-up')),
-        ('Insert paste held and repeating', k('CMD V +V +V -V -CMD'),
-         k('CMD-down LEFTSHIFT-down CMD-up INSERT-down INSERT-up LEFTSHIFT-up')),
-        ('Insert paste, Cmd released first', k('CMD V -CMD +V -V'),
-         k('CMD-down LEFTSHIFT-down CMD-up INSERT-down INSERT-up LEFTSHIFT-up')),
-        ('a real Shift stays after paste', k('CMD V LEFTSHIFT -V -CMD -LEFTSHIFT'),
-         k('CMD-down LEFTSHIFT-down CMD-up INSERT-down LEFTSHIFT-up LEFTSHIFT-down INSERT-up LEFTSHIFT-up')),
-        ('a real Shift released first leaves paste held', k('CMD V LEFTSHIFT -LEFTSHIFT +V -V -CMD'),
-         k('CMD-down LEFTSHIFT-down CMD-up INSERT-down LEFTSHIFT-up LEFTSHIFT-down INSERT-up LEFTSHIFT-up')),
+        ('With Insert copy on, paste stays Ctrl+V', k('CMD V +V +V -V -CMD'),
+         k('CMD-down LEFTCTRL-down CMD-up V-down V-up LEFTCTRL-up')),
+        ('Paste with Cmd released first', k('CMD V -CMD +V -V'),
+         k('CMD-down LEFTCTRL-down CMD-up V-down LEFTCTRL-up V-up')),
         ('Cmd+Shift+C keeps its letter', k('CMD LEFTSHIFT C -C -LEFTSHIFT -CMD'),
          k('CMD-down LEFTSHIFT-down LEFTCTRL-down CMD-up C-down C-up LEFTCTRL-up LEFTSHIFT-up')),
         ('Cmd+Shift+V keeps its letter', k('CMD LEFTSHIFT V -V -LEFTSHIFT -CMD'),
          k('CMD-down LEFTSHIFT-down LEFTCTRL-down CMD-up V-down V-up LEFTCTRL-up LEFTSHIFT-up')),
         ('Cmd+X keeps Ctrl+X', k('CMD X -X -CMD'),
          k('CMD-down LEFTCTRL-down CMD-up X-down X-up LEFTCTRL-up')),
-        ('a paste while the copy is held is Shift+Insert alone', k('CMD C V -C +V -V -CMD'),
-         k('CMD-down LEFTCTRL-down CMD-up INSERT-down INSERT-up LEFTSHIFT-down LEFTCTRL-up INSERT-down '
-           'INSERT-up LEFTSHIFT-up')),
+        ('a paste while the copy is held ends Insert first so V sees Ctrl+V', k('CMD C V -C +V -V -CMD'),
+         k('CMD-down LEFTCTRL-down CMD-up INSERT-down INSERT-up V-down V-up LEFTCTRL-up')),
     ]
     return cases
 

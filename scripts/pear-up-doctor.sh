@@ -198,6 +198,7 @@ ensure_ptyxis_accel() {
     local key="$1"
     local token="$2"
     local default_pair="$3"
+    local legacy_token="${4:-}"
 
     local raw current
     raw="$(gsettings get org.gnome.Ptyxis.Shortcuts "$key" 2>/dev/null || true)"
@@ -207,21 +208,33 @@ ensure_ptyxis_accel() {
     current="${current%\'}"
 
     local IFS='|'
-    local parts=()
-    read -r -a parts <<< "$current"
-    local p
-    for p in "${parts[@]}"; do
-        if [[ "$p" == "$token" ]]; then
-            echo "OK: org.gnome.Ptyxis.Shortcuts $key includes $token"
-            return 0
+    local raw_parts=() parts=()
+    read -r -a raw_parts <<< "$current"
+    local p has_token=false had_legacy=false
+    for p in "${raw_parts[@]}"; do
+        if [[ -n "$legacy_token" && "$p" == "$legacy_token" ]]; then
+            had_legacy=true
+            continue
         fi
+        [[ "$p" == "$token" ]] && has_token=true
+        parts+=("$p")
     done
+    if $has_token && ! $had_legacy; then
+        echo "OK: org.gnome.Ptyxis.Shortcuts $key includes $token"
+        return 0
+    fi
 
+    local joined=""
+    if [[ ${#parts[@]} -gt 0 ]]; then
+        joined="$(IFS='|'; echo "${parts[*]}")"
+    fi
     local next
-    if [[ -z "$current" ]]; then
+    if $has_token; then
+        next="$joined"
+    elif [[ -z "$joined" ]]; then
         next="$default_pair"
     else
-        next="${current}|${token}"
+        next="${joined}|${token}"
     fi
 
     if $CHECK_ONLY; then
@@ -294,11 +307,62 @@ reconcile_user_configs() {
                 ensure_ptyxis_accel "copy-clipboard" "<ctrl>Insert" "<ctrl><shift>c|<ctrl>Insert"
             fi
             if [[ "$insert_copy" == "true" && " $shortcut_keys " == *" V "* ]]; then
-                ensure_ptyxis_accel "paste-clipboard" "<shift>Insert" "<ctrl><shift>v|<shift>Insert"
+                ensure_ptyxis_accel "paste-clipboard" "<ctrl>v" "<ctrl><shift>v|<ctrl>v" "<shift>Insert"
             fi
             if [[ " $shortcut_keys " == *" EQUAL "* ]]; then
                 ensure_ptyxis_accel "zoom-in" "<ctrl>equal" "<ctrl>plus|<ctrl>equal"
             fi
+        fi
+
+        if [[ "$shortcuts" == "true" && "$insert_copy" == "true" ]]; then
+            local ide_out
+            ide_out="$(python3 - "$CONFIG_DIR" "$shortcut_keys" "$CHECK_ONLY" <<'PY'
+import json, os, re, sys
+config_dir, shortcut_keys, check_only = sys.argv[1], sys.argv[2], sys.argv[3] == 'true'
+tokens = set(shortcut_keys.upper().split())
+rules = [
+    ('C', {'key': 'ctrl+insert', 'command': 'workbench.action.terminal.copySelection', 'when': 'terminalFocus && terminalTextSelected'}),
+    ('C', {'key': 'ctrl+insert', 'command': 'filesExplorer.copy', 'when': 'filesExplorerFocus && !inputFocus'}),
+    ('V', {'key': 'ctrl+v', 'command': 'workbench.action.terminal.paste', 'when': 'terminalFocus'}),
+]
+wanted = [r for letter, r in rules if letter in tokens]
+for ide in ('Cursor', 'Antigravity IDE', 'Code'):
+    root = os.path.join(config_dir, ide)
+    if not os.path.isdir(root) or not wanted:
+        continue
+    kb_path = os.path.join(root, 'User', 'keybindings.json')
+    parsed = []
+    if os.path.isfile(kb_path):
+        try:
+            raw = open(kb_path, 'r', encoding='utf-8').read()
+            stripped = re.sub(r'^\s*//.*$', '', raw, flags=re.M).strip()
+            parsed = [] if stripped == '' else json.loads(stripped)
+        except Exception:
+            continue
+        if not isinstance(parsed, list):
+            continue
+    nxt = list(parsed)
+    for r in wanted:
+        if not any(isinstance(x, dict) and x.get('key') == r['key'] and x.get('command') == r['command'] and x.get('when') == r['when'] for x in nxt):
+            nxt.append(dict(r))
+    if nxt == parsed:
+        print(f'OK:{ide}')
+    elif check_only:
+        print(f'MISSING:{ide}')
+    else:
+        os.makedirs(os.path.dirname(kb_path), exist_ok=True)
+        with open(kb_path, 'w', encoding='utf-8') as f:
+            f.write(json.dumps(nxt, indent=4) + '\n')
+        print(f'HEALED:{ide}')
+PY
+            )"
+            while IFS= read -r line; do
+                case "$line" in
+                    OK:*) echo "OK: ${line#OK:} keybindings include Pear Up clipboard rules" ;;
+                    MISSING:*) record_issue "${line#MISSING:} keybindings.json is missing Pear Up clipboard rules" ;;
+                    HEALED:*) record_healed "Updated ${line#HEALED:} keybindings.json with Pear Up clipboard rules" ;;
+                esac
+            done <<< "$ide_out"
         fi
 
         if [[ "$shortcuts" == "true" && " $shortcut_keys " == *" L "* ]] \

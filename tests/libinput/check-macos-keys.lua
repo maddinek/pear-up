@@ -362,19 +362,16 @@ for _, layout in ipairs({
         rig({ insert_copy = true }), "CMD C +C +C -C -CMD",
         "CMD-down LEFTCTRL-down CMD-up INSERT-down INSERT-repeat INSERT-repeat INSERT-up LEFTCTRL-up",
         function(seen) return seen.INSERT == "LEFTCTRL" and seen.C == nil end)
-    expect("Insert paste: Shift down before Cmd comes up, then Insert, including repeats",
+    expect("With Insert copy on, Cmd+V stays Ctrl+V so apps paste CLIPBOARD rather than PRIMARY",
         rig({ insert_copy = true }), "CMD V +V +V -V -CMD",
-        "CMD-down LEFTSHIFT-down CMD-up INSERT-down INSERT-repeat INSERT-repeat INSERT-up LEFTSHIFT-up",
-        function(seen) return seen.INSERT == "LEFTSHIFT" and seen.V == nil end)
+        "CMD-down LEFTCTRL-down CMD-up V-down V-repeat V-repeat V-up LEFTCTRL-up",
+        function(seen) return seen.V == "LEFTCTRL" and seen.INSERT == nil end)
     expect("Insert copy with Cmd released first: Insert goes up with it, C's release is dropped",
         rig({ insert_copy = true }), "CMD C -CMD +C -C",
         "CMD-down LEFTCTRL-down CMD-up INSERT-down INSERT-up LEFTCTRL-up")
-    expect("Insert paste with Cmd released first: Insert goes up with it, V's release is dropped",
-        rig({ insert_copy = true }), "CMD V -CMD +V -V",
-        "CMD-down LEFTSHIFT-down CMD-up INSERT-down INSERT-up LEFTSHIFT-up")
-    expect("Insert copy and paste with Cmd held throughout",
+    expect("Insert copy and Ctrl+V paste with Cmd held throughout",
         rig({ insert_copy = true }), "CMD C -C V -V -CMD",
-        "CMD-down LEFTCTRL-down CMD-up INSERT-down INSERT-up LEFTCTRL-up LEFTSHIFT-down INSERT-down INSERT-up LEFTSHIFT-up")
+        "CMD-down LEFTCTRL-down CMD-up INSERT-down INSERT-up LEFTCTRL-up LEFTCTRL-down V-down V-up LEFTCTRL-up")
     expect("Cmd+X is still Ctrl+X, never Shift+Delete",
         rig({ insert_copy = true }), "CMD X -X -CMD",
         "CMD-down LEFTCTRL-down CMD-up X-down X-up LEFTCTRL-up")
@@ -386,40 +383,27 @@ for _, layout in ipairs({
                 "-up LEFTCTRL-up " .. shift .. "-up")
         end
     end
-    expect("a real left Shift pressed during paste is heard and stays after Insert is let go",
-        rig({ insert_copy = true }), "CMD V LEFTSHIFT -V -CMD -LEFTSHIFT",
-        "CMD-down LEFTSHIFT-down CMD-up INSERT-down LEFTSHIFT-up LEFTSHIFT-down INSERT-up LEFTSHIFT-up")
-    expect("a real left Shift released during paste leaves synthetic Shift held",
-        rig({ insert_copy = true }), "CMD V LEFTSHIFT -LEFTSHIFT +V -V -CMD",
-        "CMD-down LEFTSHIFT-down CMD-up INSERT-down LEFTSHIFT-up LEFTSHIFT-down INSERT-repeat INSERT-up LEFTSHIFT-up")
-    expect("a real left Shift outlives Cmd released during paste",
-        rig({ insert_copy = true }), "CMD V LEFTSHIFT -CMD +V -V -LEFTSHIFT",
-        "CMD-down LEFTSHIFT-down CMD-up INSERT-down LEFTSHIFT-up LEFTSHIFT-down INSERT-up LEFTSHIFT-up")
-    expect("a real right Shift outlives the synthetic left Shift",
-        rig({ insert_copy = true }), "CMD V RIGHTSHIFT -CMD -V -RIGHTSHIFT",
-        "CMD-down LEFTSHIFT-down CMD-up INSERT-down RIGHTSHIFT-down INSERT-up LEFTSHIFT-up RIGHTSHIFT-up")
-    expect("another key ends the paste, Insert with it",
-        rig({ insert_copy = true }), "CMD V E -E +V -V -CMD",
-        "CMD-down LEFTSHIFT-down CMD-up INSERT-down INSERT-up CMD-down LEFTSHIFT-up E-down E-up CMD-up")
-    expect("a paste while the copy is held ends the copy: Shift+Insert alone",
+    expect("another key ends the copy, Insert with it",
+        rig({ insert_copy = true }), "CMD C E -E +C -C -CMD",
+        "CMD-down LEFTCTRL-down CMD-up INSERT-down INSERT-up CMD-down LEFTCTRL-up E-down E-up CMD-up")
+    expect("a paste while the copy is held ends Insert first so V sees Ctrl+V alone",
         rig({ insert_copy = true }), "CMD C V -C +V -V -CMD",
-        "CMD-down LEFTCTRL-down CMD-up INSERT-down INSERT-up LEFTSHIFT-down LEFTCTRL-up INSERT-down " ..
-        "INSERT-repeat INSERT-up LEFTSHIFT-up",
-        function(seen) return seen.INSERT == "LEFTSHIFT" end)
-    expect("a real Insert and translated V share a balanced press and release",
-        rig({ insert_copy = true }), "INSERT CMD V -INSERT -CMD +V -V",
-        "INSERT-down CMD-down LEFTSHIFT-down CMD-up INSERT-up INSERT-down INSERT-up LEFTSHIFT-up")
-    expect("a real Insert pressed during paste ends the translation, with no duplicate press",
-        rig({ insert_copy = true }), "CMD V INSERT -V -INSERT -CMD",
-        "CMD-down LEFTSHIFT-down CMD-up INSERT-down INSERT-up CMD-down LEFTSHIFT-up INSERT-down INSERT-up CMD-up")
-    as_before("Insert copy/paste does nothing with shortcuts off", "CMD C -C V -V -CMD",
+        "CMD-down LEFTCTRL-down CMD-up INSERT-down INSERT-up V-down V-repeat V-up LEFTCTRL-up",
+        function(seen) return seen.V == "LEFTCTRL" end)
+    expect("a real Insert and translated C share a balanced press and release",
+        rig({ insert_copy = true }), "INSERT CMD C -INSERT -CMD +C -C",
+        "INSERT-down CMD-down LEFTCTRL-down CMD-up INSERT-up INSERT-down INSERT-up LEFTCTRL-up")
+    expect("a real Insert pressed during copy ends the translation, with no duplicate press",
+        rig({ insert_copy = true }), "CMD C INSERT -C -INSERT -CMD",
+        "CMD-down LEFTCTRL-down CMD-up INSERT-down INSERT-up CMD-down LEFTCTRL-up INSERT-down INSERT-up CMD-up")
+    as_before("Insert copy does nothing with shortcuts off", "CMD C -C V -V -CMD",
         { insert_copy = true, shortcuts = {} })
-    expect("Insert copy/paste only uses keys on the list",
+    expect("Insert copy only uses C when C is on the list",
         rig({ insert_copy = true, shortcuts = P.keys("V") }), "CMD C -C V -V -CMD",
-        "CMD-down C-down C-up LEFTSHIFT-down CMD-up INSERT-down INSERT-up LEFTSHIFT-up")
-    expect("Insert copy/paste explicitly off keeps Ctrl+V",
-        rig({ insert_copy = false }), "CMD V +V -V -CMD",
-        "CMD-down LEFTCTRL-down CMD-up V-down V-repeat V-up LEFTCTRL-up")
+        "CMD-down C-down C-up LEFTCTRL-down CMD-up V-down V-up LEFTCTRL-up")
+    expect("Insert copy explicitly off keeps Ctrl+C and Ctrl+V",
+        rig({ insert_copy = false }), "CMD C -C V +V -V -CMD",
+        "CMD-down LEFTCTRL-down CMD-up C-down C-up LEFTCTRL-up LEFTCTRL-down V-down V-repeat V-up LEFTCTRL-up")
 
     as_before("with word jumps off, Option+← is Option+←", "OPTION LEFT -LEFT -OPTION", { words = false })
     as_before("with desktops off, Ctrl+← is Ctrl+←", "LEFTCTRL LEFT -LEFT -LEFTCTRL", { desktops = false })
@@ -699,17 +683,17 @@ do
     end
 
     local inserted = with({ INSERT_COPY = "true" })
-    check("INSERT_COPY true reaches the keyboard's copy and paste paths",
+    check("INSERT_COPY true sends Ctrl+Insert for C and keeps Ctrl+V for V",
         feed(inserted, "LEFTMETA C -C V -V -LEFTMETA") ==
         "LEFTMETA-down LEFTCTRL-down LEFTMETA-up INSERT-down INSERT-up LEFTCTRL-up " ..
-        "LEFTSHIFT-down INSERT-down INSERT-up LEFTSHIFT-up")
-    for _, missing in ipairs({ "INSERT", "LEFTSHIFT" }) do
+        "LEFTCTRL-down V-down V-up LEFTCTRL-up")
+    do
         local codes = {}
         for _, name in ipairs(FULL) do
-            if name ~= missing then codes[#codes + 1] = name end
+            if name ~= "INSERT" then codes[#codes + 1] = name end
         end
         local limited = with({ INSERT_COPY = "true" }, codes)
-        check("without " .. missing .. " the device keeps Ctrl+C/V",
+        check("without INSERT the device keeps Ctrl+C/V",
             feed(limited, "LEFTMETA C -C V -V -LEFTMETA") ==
             "LEFTMETA-down LEFTCTRL-down LEFTMETA-up C-down C-up LEFTCTRL-up LEFTCTRL-down V-down V-up LEFTCTRL-up")
     end
@@ -779,21 +763,20 @@ do
 end
 
 print("After an error with Insert held")
-for _, letter in ipairs({ "C", "V" }) do
+do
     local fake, calls = fake_libinput()
     local module = load_plugin({ libinput = fake }, APPLE:gsub("local INSERT_COPY = [^\n]+", "local INSERT_COPY = true"))
     local d = device({ ID_INPUT_KEYBOARD = "1" }, FULL)
     calls["new-evdev-device"](d)
-    feed(d, "LEFTMETA " .. letter)
+    feed(d, "LEFTMETA C")
     local frame = module.frame
     module.frame = function(kb, f)
         frame(kb, f)
         error("a fault after translating the release")
     end
-    local after = feed(d, "-" .. letter)
-    local modifier = letter == "C" and "LEFTCTRL" or "LEFTSHIFT"
-    check("error during " .. letter .. " release restores its press before passing the physical release",
-        after == "LEFTMETA-down " .. modifier .. "-up " .. letter .. "-down INSERT-up " .. letter .. "-up", after)
+    local after = feed(d, "-C")
+    check("error during C release restores its press before passing the physical release",
+        after == "LEFTMETA-down LEFTCTRL-up C-down INSERT-up C-up", after)
     check("Cmd is released normally after the plugin steps aside", feed(d, "-LEFTMETA") == "LEFTMETA-up")
 end
 

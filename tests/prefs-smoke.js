@@ -3188,7 +3188,7 @@ if (!smokeConfig || smokeConfig !== GLib.get_user_config_dir() ||
             mediaKeys.get_strv('screensaver').includes('<Super><Control>q'), true);
         rows.insert.active = true;
         expect('Ptyxis copy alternatives', value('copy-clipboard'), '<ctrl><shift>c|<ctrl>Insert');
-        expect('Ptyxis paste alternatives', value('paste-clipboard'), '<ctrl><shift>v|<shift>Insert');
+        expect('Ptyxis paste alternatives', value('paste-clipboard'), '<ctrl><shift>v|<ctrl>v');
         for (const key of Object.keys(defaults))
             expect('GTK parses the Ptyxis alternatives for ' + key, !!Gtk.ShortcutTrigger.parse_string(value(key)), true);
         expect('Ptyxis defaults are recorded as defaults', notes(),
@@ -3199,7 +3199,7 @@ if (!smokeConfig || smokeConfig !== GLib.get_user_config_dir() ||
             });
         terminal = prefsForPtyxis();
         rows = groupOf(terminal);
-        expect('reopening does not append twice', value('paste-clipboard'), '<ctrl><shift>v|<shift>Insert');
+        expect('reopening does not append twice', value('paste-clipboard'), '<ctrl><shift>v|<ctrl>v');
         rows.insert.active = false;
         expect('Ptyxis copy returns to its default', ptyxis.get_user_value('copy-clipboard'), null);
         expect('Ptyxis paste returns to its default', ptyxis.get_user_value('paste-clipboard'), null);
@@ -3216,7 +3216,7 @@ if (!smokeConfig || smokeConfig !== GLib.get_user_config_dir() ||
         ptyxis.set_string('paste-clipboard', '<alt>v');
         rows.insert.active = true;
         expect('a custom copy string is extended', value('copy-clipboard'), '<alt>c|<ctrl><shift>c|<ctrl>Insert');
-        expect('a custom paste string is extended', value('paste-clipboard'), '<alt>v|<shift>Insert');
+        expect('a custom paste string is extended', value('paste-clipboard'), '<alt>v|<ctrl>v');
         rows = groupOf(prefsForPtyxis());
         rows.words.active = true;
         rows.shortcuts.active = false;
@@ -3225,7 +3225,7 @@ if (!smokeConfig || smokeConfig !== GLib.get_user_config_dir() ||
         expect('Insert preference survives while word jumps keep the file', read(target),
             plugin({ WORDS: true, INSERT_COPY: true }));
         rows.shortcuts.active = true;
-        expect('shortcuts on reapplies the retained Insert option', value('paste-clipboard'), '<alt>v|<shift>Insert');
+        expect('shortcuts on reapplies the retained Insert option', value('paste-clipboard'), '<alt>v|<ctrl>v');
         rows.insert.active = false;
         rows.words.active = false;
 
@@ -3233,16 +3233,16 @@ if (!smokeConfig || smokeConfig !== GLib.get_user_config_dir() ||
         // to the user and survive switching off without a displaced note.
         rows.shortcuts.active = false;
         ptyxis.set_string('copy-clipboard', '<Control>Insert|<alt>c');
-        ptyxis.set_string('paste-clipboard', '<shift>Insert');
+        ptyxis.set_string('paste-clipboard', '<Control>v');
         ptyxis.set_string('zoom-in', '<ctrl>plus|<Control>equal');
         rows.shortcuts.active = true;
         rows.insert.active = true;
         expect('equivalent copy is not duplicated', value('copy-clipboard'), '<Control>Insert|<alt>c');
-        expect('existing paste is not duplicated', value('paste-clipboard'), '<shift>Insert');
+        expect('existing paste is not duplicated', value('paste-clipboard'), '<Control>v');
         expect('equivalent zoom-in is not duplicated', value('zoom-in'), '<ctrl>plus|<Control>equal');
         expect('existing alternatives need no note', notes(), {});
         rows.insert.active = false;
-        expect('the existing Insert paste survives off', value('paste-clipboard'), '<shift>Insert');
+        expect('the existing Ctrl+V paste survives off', value('paste-clipboard'), '<Control>v');
         rows.shortcuts.active = false;
         expect('the existing zoom-in equal survives off', value('zoom-in'), '<ctrl>plus|<Control>equal');
         rows.shortcuts.active = true;
@@ -3285,12 +3285,26 @@ if (!smokeConfig || smokeConfig !== GLib.get_user_config_dir() ||
         ptyxis.set_string('paste-clipboard', 'never');
         terminal._syncPtyxisInsertShortcuts({ ...onlyCopy, SHORTCUT_KEYS: 'C V' });
         expect('an empty shortcut gets no leading separator', value('copy-clipboard'), '<ctrl>Insert');
-        expect('a disabled shortcut gains an alternative', value('paste-clipboard'), 'never|<shift>Insert');
+        expect('a disabled shortcut gains an alternative', value('paste-clipboard'), 'never|<ctrl>v');
         expect('GTK parses the disabled shortcut with its alternative',
             !!Gtk.ShortcutTrigger.parse_string(value('paste-clipboard')), true);
         terminal._syncPtyxisInsertShortcuts(null);
         expect('an explicitly empty shortcut comes back', value('copy-clipboard'), '');
         expect('a disabled shortcut comes back', value('paste-clipboard'), 'never');
+
+        // VS Code-family IDE keybindings.json (Cursor, Antigravity IDE) gets
+        // terminal & explorer clipboard rules only when the IDE dir exists.
+        const cursorRoot = `${configDir}/Cursor`;
+        const cursorKb = `${cursorRoot}/User/keybindings.json`;
+        GLib.mkdir_with_parents(cursorRoot, 0o755);
+        expect('IDE keybindings synced cleanly',
+            terminal._syncIdeKeybindings({ SHORTCUTS: true, INSERT_COPY: true, SHORTCUT_KEYS: 'C V' }, configDir), null);
+        expect('Cursor keybindings written with ctrl+insert and ctrl+v',
+            JSON.parse(read(cursorKb)).length, 3);
+        expect('IDE keybindings removed when Insert copy switched off',
+            terminal._syncIdeKeybindings(null, configDir), null);
+        expect('empty Cursor keybindings file removed cleanly', read(cursorKb), null);
+        GLib.spawn_command_line_sync(`rm -rf ${GLib.shell_quote(cursorRoot)}`);
 
         locked = true;
         expect('locked Ptyxis keys report a failure',

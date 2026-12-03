@@ -293,10 +293,12 @@ export class SelfHeal {
                     if (insertCopy && keyTokens.has('C'))
                         this._ensurePipeAccel(ptyxis, 'copy-clipboard', '<ctrl>Insert', '<ctrl><shift>c|<ctrl>Insert');
                     if (insertCopy && keyTokens.has('V'))
-                        this._ensurePipeAccel(ptyxis, 'paste-clipboard', '<shift>Insert', '<ctrl><shift>v|<shift>Insert');
+                        this._ensurePipeAccel(ptyxis, 'paste-clipboard', '<ctrl>v', '<ctrl><shift>v|<ctrl>v', '<shift>Insert');
                     if (keyTokens.has('EQUAL'))
                         this._ensurePipeAccel(ptyxis, 'zoom-in', '<ctrl>equal', '<ctrl>plus|<ctrl>equal');
                 }
+                if (insertCopy)
+                    this._reconcileIdeKeybindings(configDir, keyTokens);
             }
 
             if (shortcuts && keyTokens.has('L')) {
@@ -312,15 +314,65 @@ export class SelfHeal {
         this._syncBraveSmoothScroll(configDir);
     }
 
-    _ensurePipeAccel(settings, key, token, defaultPair) {
+    _ensurePipeAccel(settings, key, token, defaultPair, legacyToken = null) {
         if (!settings.settings_schema.has_key(key))
             return;
         const current = settings.get_string(key) ?? '';
-        const parts = current ? current.split('|') : [];
-        if (parts.includes(token))
+        const rawParts = current ? current.split('|') : [];
+        const parts = legacyToken ? rawParts.filter(p => p !== legacyToken) : rawParts;
+        const hadLegacy = parts.length !== rawParts.length;
+        if (parts.includes(token)) {
+            if (hadLegacy)
+                settings.set_string(key, parts.join('|'));
             return;
-        const next = current ? `${current}|${token}` : defaultPair;
+        }
+        const cleaned = parts.join('|');
+        const next = cleaned ? `${cleaned}|${token}` : defaultPair;
         settings.set_string(key, next);
+    }
+
+    _reconcileIdeKeybindings(configDir, keyTokens) {
+        const rules = [
+            ['C', { key: 'ctrl+insert', command: 'workbench.action.terminal.copySelection', when: 'terminalFocus && terminalTextSelected' }],
+            ['C', { key: 'ctrl+insert', command: 'filesExplorer.copy', when: 'filesExplorerFocus && !inputFocus' }],
+            ['V', { key: 'ctrl+v', command: 'workbench.action.terminal.paste', when: 'terminalFocus' }],
+        ].filter(([letter]) => keyTokens.has(letter)).map(([, rule]) => rule);
+        if (rules.length === 0)
+            return;
+
+        for (const ide of ['Cursor', 'Antigravity IDE', 'Code']) {
+            const ideRoot = GLib.build_filenamev([configDir, ide]);
+            if (!GLib.file_test(ideRoot, GLib.FileTest.IS_DIR))
+                continue;
+            const kbPath = GLib.build_filenamev([ideRoot, 'User', 'keybindings.json']);
+            try {
+                const raw = readTextOrNull(kbPath);
+                let parsed = [];
+                if (raw !== null) {
+                    const stripped = raw.replace(/^\s*\/\/.*$/gm, '').trim();
+                    parsed = stripped === '' ? [] : JSON.parse(stripped);
+                    if (!Array.isArray(parsed))
+                        continue;
+                }
+                const next = [...parsed];
+                for (const rule of rules) {
+                    const exists = next.some(item => item && typeof item === 'object' &&
+                        item.key === rule.key && item.command === rule.command && item.when === rule.when);
+                    if (!exists)
+                        next.push({ ...rule });
+                }
+                if (JSON.stringify(next) === JSON.stringify(parsed))
+                    continue;
+                const userDir = GLib.path_get_dirname(kbPath);
+                if (GLib.mkdir_with_parents(userDir, 0o755) !== 0)
+                    continue;
+                Gio.File.new_for_path(kbPath).replace_contents(
+                    new TextEncoder().encode(`${JSON.stringify(next, null, 4)}\n`),
+                    null, false, Gio.FileCreateFlags.NONE, null);
+            } catch (e) {
+                console.warn(`[${this._uuid}] Self-heal failed updating ${ide} keybindings:`, e.message);
+            }
+        }
     }
 
     _syncBraveSmoothScroll(configDir) {
