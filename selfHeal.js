@@ -11,6 +11,13 @@ import Gio from 'gi://Gio';
 import GLib from 'gi://GLib';
 import * as Config from 'resource:///org/gnome/shell/misc/config.js';
 import * as Main from 'resource:///org/gnome/shell/ui/main.js';
+import {
+    applyDesktopTarget,
+    binarySupportsUnscaledAsync,
+    desiredElectronFlags,
+    discoverElectronScrollTargets,
+    inspectDesktopScroll,
+} from './electronScroll.js';
 
 export const SELF_HEAL_KEY = 'self-heal-enabled';
 
@@ -196,6 +203,7 @@ export class SelfHeal {
         this._cancellable = cancellable;
         try {
             this._reconcileUserConfigs();
+            await this._reconcileScrollConfigs(GLib.get_user_config_dir(), cancellable);
             await this._healHelperExtensions(cancellable);
             await this._checkPowerAndDisk(cancellable);
         } catch (e) {
@@ -452,6 +460,193 @@ export class SelfHeal {
                 null, false, Gio.FileCreateFlags.NONE, null);
         } catch (e) {
             console.warn(`[${this._uuid}] Self-heal failed syncing Brave flags:`, e.message);
+        }
+    }
+
+    // Reconciles Firefox user.js touchpad momentum multiplier against the
+    // active scroll acceleration plugin speed/engine, and keeps browser and
+    // Electron desktop/autostart scroll flags aligned (promoting Electron apps
+    // automatically when an update ships WaylandUnscaledTouchpadScrolling, or
+    // restoring --ozone-platform=x11 if 1Password rewrites its autostart file).
+    async _reconcileScrollConfigs(configDir, cancellable) {
+        if (sessionHandled.has('reconcile-scroll-configs'))
+            return;
+        sessionHandled.add('reconcile-scroll-configs');
+
+        const home = GLib.get_home_dir();
+        const scrollLuaPath = GLib.build_filenamev([configDir, 'libinput', 'plugins', '10-pear-up-scroll-acceleration.lua']);
+        const scrollLua = readTextOrNull(scrollLuaPath);
+        let scrollLevel = 1;
+        if (scrollLua && scrollLua.includes('Pear Up')) {
+            if (/^local ENGINE = true$/m.test(scrollLua)) {
+                scrollLevel = 0.34;
+            } else {
+                const m = scrollLua.match(/^local SPEED = ([0-9.]+)$/m);
+                const parsed = m ? Number(m[1]) : NaN;
+                if (Number.isFinite(parsed) && parsed > 0)
+                    scrollLevel = parsed;
+            }
+        }
+        const macScale = Math.round(8.8 / (10.5 * scrollLevel) * 100) / 100;
+
+        this._reconcileFirefoxMultiplier(home, (macScale * 10).toFixed(1));
+
+        const mtimeOf = path => {
+            try {
+                const info = Gio.File.new_for_path(path).query_info(
+                    'time::modified', Gio.FileQueryInfoFlags.NONE, null);
+                return info.get_attribute_uint64('time::modified');
+            } catch {
+                return 0;
+            }
+        };
+
+        let bestFactor = null;
+        let bestMtime = -1;
+        let anyManaged = false;
+
+        const flagPaths = [
+            GLib.build_filenamev([home, '.var', 'app', 'com.brave.Browser', 'config', 'brave-flags.conf']),
+            GLib.build_filenamev([configDir, 'brave-flags.conf']),
+            GLib.build_filenamev([home, '.var', 'app', 'org.chromium.Chromium', 'config', 'chromium-flags.conf']),
+            GLib.build_filenamev([home, '.var', 'app', 'com.google.Chrome', 'config', 'chrome-flags.conf']),
+        ];
+        for (const p of flagPaths) {
+            const text = readTextOrNull(p);
+            const m = text?.match(BROWSER_SCROLL_FLAG);
+            if (!m)
+                continue;
+            const f = Number(m[1]);
+            if (!Number.isFinite(f))
+                continue;
+            anyManaged = true;
+            const mt = mtimeOf(p);
+            if (mt >= bestMtime) {
+                bestMtime = mt;
+                bestFactor = f;
+            }
+        }
+
+        const appsDir = GLib.build_filenamev([home, '.local', 'share', 'applications']);
+        const browserDesktops = [
+            { path: GLib.build_filenamev([appsDir, 'chatgpt.desktop']), seedFrom: null },
+            {
+                path: GLib.build_filenamev([appsDir, 'com.brave.Browser.desktop']),
+                seedFrom: GLib.file_test('/usr/share/applications/com.brave.Browser.desktop', GLib.FileTest.IS_REGULAR)
+                    ? '/usr/share/applications/com.brave.Browser.desktop' : null,
+            },
+            {
+                path: GLib.build_filenamev([appsDir, 'brave-browser.desktop']),
+                seedFrom: GLib.file_test('/usr/share/applications/brave-browser.desktop', GLib.FileTest.IS_REGULAR)
+                    ? '/usr/share/applications/brave-browser.desktop' : null,
+            },
+        ].filter(t => GLib.file_test(t.path, GLib.FileTest.IS_REGULAR) || t.seedFrom !== null);
+
+        const electronTargets = discoverElectronScrollTargets(home);
+        for (const t of [...browserDesktops, ...electronTargets]) {
+            const info = inspectDesktopScroll(readTextOrNull(t.path));
+            if (!info.managed)
+                continue;
+            anyManaged = true;
+            if (info.factor !== null && Number.isFinite(info.factor)) {
+                const mt = mtimeOf(t.path);
+                if (mt >= bestMtime) {
+                    bestMtime = mt;
+                    bestFactor = info.factor;
+                }
+            }
+        }
+
+        if (!anyManaged && bestFactor === null)
+            return;
+
+        const factor = bestFactor ?? macScale;
+        const browserFlag = `--enable-features=WaylandUnscaledTouchpadScrolling:scroll_scaling_factor/${factor}`;
+        for (const t of browserDesktops) {
+            try {
+                applyDesktopTarget(t, browserFlag);
+            } catch (e) {
+                console.warn(`[${this._uuid}] Self-heal failed updating ${t.path}:`, e.message);
+            }
+        }
+
+        for (const t of electronTargets) {
+            if (cancellable.is_cancelled())
+                return;
+            try {
+                const supports = await binarySupportsUnscaledAsync(
+                    t.binaryPath, home, t.appImageInnerBin, cancellable);
+                if (cancellable.is_cancelled())
+                    return;
+                applyDesktopTarget(t, desiredElectronFlags(supports, factor), { stripOzone: true });
+            } catch (e) {
+                console.warn(`[${this._uuid}] Self-heal failed updating ${t.path}:`, e.message);
+            }
+        }
+    }
+
+    _reconcileFirefoxMultiplier(home, expectedMultiplier) {
+        const firefoxRoots = [
+            ['.var', 'app', 'org.mozilla.firefox', '.mozilla', 'firefox'],
+            ['.var', 'app', 'org.mozilla.firefox', 'config', 'mozilla', 'firefox'],
+            ['.mozilla', 'firefox'],
+            ['.config', 'mozilla', 'firefox'],
+        ];
+        const beginLine = '// Pear Up: macOS momentum (Keyboard → Trackpad). Switch it off there to remove these lines.';
+        const endLine = '// Pear Up: end of macOS momentum';
+        const multPrefix = 'user_pref("apz.gtk.pangesture.pixel_delta_mode_multiplier", ';
+        const desiredLine = `${multPrefix}"${expectedMultiplier}");`;
+
+        for (const parts of firefoxRoots) {
+            const dir = GLib.build_filenamev([home, ...parts]);
+            const keyFile = new GLib.KeyFile();
+            try {
+                keyFile.load_from_file(GLib.build_filenamev([dir, 'profiles.ini']), GLib.KeyFileFlags.NONE);
+            } catch {
+                continue;
+            }
+            for (const group of keyFile.get_groups()[0]) {
+                if (!group.startsWith('Profile'))
+                    continue;
+                let relPath;
+                try {
+                    relPath = keyFile.get_string(group, 'Path');
+                } catch {
+                    continue;
+                }
+                let isRelative = true;
+                try {
+                    isRelative = keyFile.get_string(group, 'IsRelative') !== '0';
+                } catch {
+                    // Default is relative.
+                }
+                const profileDir = isRelative ? GLib.build_filenamev([dir, relPath]) : relPath;
+                const userJsPath = GLib.build_filenamev([profileDir, 'user.js']);
+                const text = readTextOrNull(userJsPath);
+                if (!text)
+                    continue;
+                const lines = text.split('\n');
+                const b = lines.indexOf(beginLine);
+                const e = b < 0 ? -1 : lines.indexOf(endLine, b);
+                if (b < 0 || e < 0)
+                    continue;
+                let changed = false;
+                for (let i = b + 1; i < e; i++) {
+                    if (lines[i].startsWith(multPrefix) && lines[i] !== desiredLine) {
+                        lines[i] = desiredLine;
+                        changed = true;
+                    }
+                }
+                if (!changed)
+                    continue;
+                try {
+                    Gio.File.new_for_path(userJsPath).replace_contents(
+                        new TextEncoder().encode(lines.join('\n')),
+                        null, false, Gio.FileCreateFlags.NONE, null);
+                } catch (err) {
+                    console.warn(`[${this._uuid}] Self-heal failed updating ${userJsPath}:`, err.message);
+                }
+            }
         }
     }
 

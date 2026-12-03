@@ -14,7 +14,24 @@ it back when they are switched off.
 
 ### Added
 
-<<<<<<< HEAD
+- **Automatic Electron smooth-scrolling & Firefox multiplier reconciliation**
+  (`electronScroll.js`, `prefs.js`, `selfHeal.js`, `scripts/pear-up-doctor.sh`).
+  Smooth Browser & Electron Scrolling now probes installed Electron binaries
+  (Claude, Vesktop, 1Password + autostart, Cursor AppImage/native, Antigravity,
+  Antigravity IDE) and native Brave `.desktop` actions: Electron 45+ builds get
+  `--ozone-platform=wayland --enable-features=WaylandUnscaledTouchpadScrolling:scroll_scaling_factor/<scale>`,
+  while pre-45 builds get `--ozone-platform=x11` and auto-promote on update.
+  Self-heal and `pear-up-doctor.sh` also keep Firefox's `user.js` touchpad
+  multiplier aligned with `10-pear-up-scroll-acceleration.lua` (`SPEED` / `ENGINE`).
+- **Decoupled `Cmd+V -> Ctrl+V` paste & IDE keybinding sync** (`libinput/10-pear-up-macos-keys.lua`,
+  `prefs.js`, `selfHeal.js`, `scripts/pear-up-doctor.sh`). With `INSERT_COPY = true`,
+  plain `Cmd+C` sends `Ctrl+Insert` while `Cmd+V` stays `Ctrl+V` (eliminating
+  Chromium/Electron `PasteGlobalSelection` `PRIMARY` paste), Ptyxis binds `<ctrl>v`
+  on `paste-clipboard`, and Cursor / Antigravity IDE / VS Code `User/keybindings.json`
+  gain `ctrl+insert` copy and `ctrl+v` integrated-terminal paste.
+- **Screenshot Window Selection & Built-in Speaker Equalizer** (`screenshotWindowPicker.js`,
+  `speakerEqualizer.js`). Space toggles window selection in GNOME's screenshot UI,
+  and Sound gains a one-click EasyEffects speaker preset installer on Framework 13 AMD.
 - **GNOME 51 support & helper version checks.** Added `"51"` to `metadata.json`
   and the test matrices. Preferences now check installed helper extensions'
   `metadata.json` `shell-version` against the running GNOME Shell major version

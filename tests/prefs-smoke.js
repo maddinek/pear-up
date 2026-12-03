@@ -2772,7 +2772,9 @@ if (!smokeConfig || smokeConfig !== GLib.get_user_config_dir() ||
         '[Desktop Entry]\nName=ChatGPT\nExec=/opt/chatgpt/codex-launcher ' +
         '--enable-features=WaylandUnscaledTouchpadScrolling:scroll_scaling_factor/0.84 --no-sandbox %U\n' +
         'X-Pear-Up-Scroll-Exec=/opt/chatgpt/codex-launcher --no-sandbox %U\nType=Application\n\n' +
-        '[Desktop Action new]\nExec=/opt/chatgpt --new\n');
+        '[Desktop Action new]\nExec=/opt/chatgpt ' +
+        '--enable-features=WaylandUnscaledTouchpadScrolling:scroll_scaling_factor/0.84 --new\n' +
+        'X-Pear-Up-Scroll-Exec=/opt/chatgpt --new\n');
     speed.selected = 1;
     if (!/ --enable-features=WaylandUnscaledTouchpadScrolling:scroll_scaling_factor\/2\.5 --no-sandbox %U\n/.test(read(chatgpt) ?? ''))
         problems.push(`browser scrolling: ChatGPT's speed did not change (${read(chatgpt)})`);
@@ -2811,6 +2813,48 @@ if (!smokeConfig || smokeConfig !== GLib.get_user_config_dir() ||
     nativeRow.active = false;
     expect('native Brave flags removed when switched off', read(nativeBrave), null);
     GLib.spawn_command_line_sync(`rm -rf ${GLib.shell_quote(nativeHome)}`);
+
+    // Electron apps: Electron 45+ binaries (containing WaylandUnscaledTouchpadScrolling)
+    // get native Wayland scaling across [Desktop Entry] and [Desktop Action *], while
+    // older Electron binaries get --ozone-platform=x11 and auto-promote once updated.
+    const elecHome = GLib.dir_make_tmp('pear-up-electron-scroll-XXXXXX');
+    const claudeBin = `${elecHome}/.local/opt/claude-desktop/current/app/claude-desktop`;
+    const claudeDesktop = `${elecHome}/.local/share/applications/com.anthropic.Claude.desktop`;
+    const claudeOrig = '[Desktop Entry]\nName=Claude\nExec=/opt/claude %U\nType=Application\n\n' +
+        '[Desktop Action NewChat]\nName=New Chat\nExec=/opt/claude "claude://new"\n';
+    const agBin = `${elecHome}/.local/opt/antigravity-app/antigravity`;
+    const agDesktop = `${elecHome}/.local/share/applications/antigravity-app.desktop`;
+    const agOrig = '[Desktop Entry]\nName=Antigravity\nExec=/opt/antigravity %U\nType=Application\n';
+    write(claudeBin, 'ELF-mock Electron/45.3.3 WaylandUnscaledTouchpadScrolling\n');
+    write(claudeDesktop, claudeOrig);
+    write(agBin, 'ELF-mock Electron/44.9.1\n');
+    write(agDesktop, agOrig);
+    const elecGroup = new Adw.PreferencesGroup();
+    windowsKept.push(elecGroup);
+    const [elecRow, elecSpeed] = new Preferences(metadata)._buildBrowserScrollRows(elecGroup, elecHome, 1);
+    expect('Electron scroll switch before', [elecRow.active, elecRow.sensitive], [false, true]);
+    elecRow.active = true;
+    expect('Claude (Electron 45+) gets native Wayland scaling in all sections', read(claudeDesktop),
+        '[Desktop Entry]\nName=Claude\nExec=/opt/claude --ozone-platform=wayland ' +
+        '--enable-features=WaylandUnscaledTouchpadScrolling:scroll_scaling_factor/0.84 %U\n' +
+        'X-Pear-Up-Scroll-Exec=/opt/claude %U\nType=Application\n\n' +
+        '[Desktop Action NewChat]\nName=New Chat\nExec=/opt/claude --ozone-platform=wayland ' +
+        '--enable-features=WaylandUnscaledTouchpadScrolling:scroll_scaling_factor/0.84 "claude://new"\n' +
+        'X-Pear-Up-Scroll-Exec=/opt/claude "claude://new"\n');
+    expect('Antigravity (Electron <45) gets --ozone-platform=x11 fallback', read(agDesktop),
+        '[Desktop Entry]\nName=Antigravity\nExec=/opt/antigravity --ozone-platform=x11 %U\n' +
+        'X-Pear-Up-Scroll-Exec=/opt/antigravity %U\nType=Application\n');
+    // Simulate upgrading Antigravity's binary to Electron 45+ (size changes -> cache invalidates).
+    write(agBin, 'ELF-mock Electron/45.5.0 upgraded WaylandUnscaledTouchpadScrolling\n');
+    elecSpeed.selected = 1;
+    expect('Antigravity auto-promotes to native Wayland scaling at 2.5 after binary upgrade', read(agDesktop),
+        '[Desktop Entry]\nName=Antigravity\nExec=/opt/antigravity --ozone-platform=wayland ' +
+        '--enable-features=WaylandUnscaledTouchpadScrolling:scroll_scaling_factor/2.5 %U\n' +
+        'X-Pear-Up-Scroll-Exec=/opt/antigravity %U\nType=Application\n');
+    elecRow.active = false;
+    expect('Claude restored cleanly when switched off', read(claudeDesktop), claudeOrig);
+    expect('Antigravity restored cleanly when switched off', read(agDesktop), agOrig);
+    GLib.spawn_command_line_sync(`rm -rf ${GLib.shell_quote(elecHome)}`);
 
     GLib.spawn_command_line_sync(`rm -rf ${GLib.shell_quote(home)}`);
     if (problems.length === problemsBefore)

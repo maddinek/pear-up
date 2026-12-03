@@ -40,6 +40,7 @@ EXTRA_SOURCES=(
     smoothBrightness.js
     batteryRefreshRate.js
     batteryPower.js
+    electronScroll.js
     selfHeal.js
     spacesSpring.js
     gestureDirection.js

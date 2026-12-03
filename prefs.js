@@ -27,6 +27,13 @@ import {
     runPowerHelper,
     setHealthServiceEnabled,
 } from './batteryPower.js';
+import {
+    applyDesktopTarget,
+    binarySupportsUnscaledSync,
+    desiredElectronFlags,
+    discoverElectronScrollTargets,
+    inspectDesktopScroll,
+} from './electronScroll.js';
 
 // The dock itself is Dash to Dock; these pages only drive its settings so the
 // whole macOS-style desktop can be configured from one window.
@@ -278,8 +285,6 @@ const BROWSER_SCROLL_COMMENT = '# Pear Up: touchpad scrolling at macOS’s or GN
 // The comment of the version before, still Pear Up's to remove.
 const BROWSER_SCROLL_OLD_COMMENTS = ['# Pear Up: touchpad scrolling as far as in GNOME’s apps (Keyboard → Trackpad)'];
 const BROWSER_SCROLL_FLAG = /^--enable-features=WaylandUnscaledTouchpadScrolling:scroll_scaling_factor\/([0-9.]+)$/m;
-const BROWSER_SCROLL_EXEC_FLAG = / --enable-features=WaylandUnscaledTouchpadScrolling:scroll_scaling_factor\/([0-9.]+)(?= |$)/;
-const BROWSER_SCROLL_EXEC_KEY = 'X-Pear-Up-Scroll-Exec';
 const BROWSER_SCROLL_BROWSERS = [
     {
         name: 'Brave',
@@ -293,8 +298,8 @@ const BROWSER_SCROLL_BROWSERS = [
 ];
 const BROWSER_SCROLL_DESKTOP_APPS = [
     { name: 'ChatGPT', desktop: 'chatgpt.desktop' },
-    { name: 'Brave', desktop: 'com.brave.Browser.desktop' },
-    { name: 'Brave', desktop: 'brave-browser.desktop' },
+    { name: 'Brave', desktop: 'com.brave.Browser.desktop', systemDesktop: '/usr/share/applications/com.brave.Browser.desktop' },
+    { name: 'Brave', desktop: 'brave-browser.desktop', systemDesktop: '/usr/share/applications/brave-browser.desktop' },
 ];
 // `mac`: macFactor() at the plugin's speed, so the page moves as far as on a
 // Mac; it follows the plugin's speed when that changes.
@@ -2229,10 +2234,11 @@ export default class GlobalMenuPreferences extends ExtensionPreferences {
     // Returns the two rows and what follows a change of the plugin's speed.
     _buildBrowserScrollRows(group, home = GLib.get_home_dir(), level = null) {
         const levelNow = () => level ?? this._scrollLevel();
-        const subtitle = 'Brave, Chromium, Chrome and ChatGPT scroll about five times as far as GNOME’s apps for ' +
-            'the same movement of the fingers, in jumps instead of a glide. This sets Chromium’s own scale for ' +
-            'touchpad scrolling. Takes effect when the app is restarted.';
-        const row = new Adw.SwitchRow({ title: 'Smooth Browser Scrolling', subtitle });
+        const subtitle = 'Chromium browsers and Electron apps on Wayland scroll about five times as far as GNOME’s ' +
+            'apps in jumps instead of a glide. Sets Chromium’s touchpad scale on browsers, ChatGPT and Electron 45+ ' +
+            'apps (Claude, Vesktop), and falls back to X11 scrolling on older Electron apps (1Password, Cursor, ' +
+            'Antigravity) until an update supports native Wayland scaling. Takes effect when the app is restarted.';
+        const row = new Adw.SwitchRow({ title: 'Smooth Browser and Electron Scrolling', subtitle });
         row.set_subtitle_lines(0);
         group.add(row);
 
@@ -2246,6 +2252,7 @@ export default class GlobalMenuPreferences extends ExtensionPreferences {
         const factorOf = (speed, at = levelNow()) => speed.mac ? macFactor(at) : speed.factor;
         const indexOf = (factor, at = levelNow()) =>
             BROWSER_SCROLL_SPEEDS.findIndex(speed => factorOf(speed, at) === factor);
+        const stateNow = () => this._browserScrollState(home, macFactor(levelNow()));
 
         let problem = null;
         let busy = false;
@@ -2253,10 +2260,10 @@ export default class GlobalMenuPreferences extends ExtensionPreferences {
             if (busy)
                 return;
             busy = true;
-            const state = this._browserScrollState(home);
+            const state = stateNow();
             let text = subtitle;
             if (state.browsers.length === 0)
-                text = 'None of Brave (native or Flathub), Chromium or Chrome (Flathub), nor ChatGPT is installed.';
+                text = 'None of Brave, Chromium, Chrome, ChatGPT, nor supported Electron apps is installed.';
             else if (state.foreign.length > 0)
                 text = `${subtitle} Left alone: ${state.foreign.map(target => this._tildePath(target.path)).join(', ')}, ` +
                     'which already set --enable-features. Add ' +
@@ -2279,21 +2286,21 @@ export default class GlobalMenuPreferences extends ExtensionPreferences {
             refresh();
         };
         row.connect('notify::active', () => {
-            if (busy || row.active === this._browserScrollState(home).installed)
+            if (busy || row.active === stateNow().installed)
                 return;
             const speed = BROWSER_SCROLL_SPEEDS[speedRow.selected] ?? BROWSER_SCROLL_SPEEDS[BROWSER_SCROLL_SPEED_DEFAULT];
             write(row.active ? factorOf(speed) : null);
         });
         speedRow.connect('notify::selected', () => {
             const speed = BROWSER_SCROLL_SPEEDS[speedRow.selected];
-            if (busy || !speed || !this._browserScrollState(home).installed)
+            if (busy || !speed || !stateNow().installed)
                 return;
             write(factorOf(speed));
         });
         // Set to a Mac's scale at the speed before, the browsers get a Mac's at
         // the new one.
         const follow = (before, after) => {
-            const state = this._browserScrollState(home);
+            const state = this._browserScrollState(home, macFactor(before));
             if (!state.installed || state.factor !== macFactor(before))
                 return null;
             const failed = this._setBrowserScroll(macFactor(after), home);
@@ -2305,9 +2312,9 @@ export default class GlobalMenuPreferences extends ExtensionPreferences {
 
     // The Flatpak and supported native browsers installed for this user or the
     // system, each with the flags file it reads from its config directory, and
-    // the Chromium apps started from a desktop file in the user's own
-    // applications directory.
+    // the Chromium and Electron apps started from desktop or autostart files.
     _browserScrollTargets(home) {
+        const isRealHome = home === GLib.get_home_dir();
         const flags = [];
         for (const browser of BROWSER_SCROLL_BROWSERS) {
             const hasFlatpak = [
@@ -2339,44 +2346,20 @@ export default class GlobalMenuPreferences extends ExtensionPreferences {
                 }
             }
         }
-        const desktops = BROWSER_SCROLL_DESKTOP_APPS.map(app => ({
-            ...app,
-            kind: 'desktop',
-            path: GLib.build_filenamev([home, '.local', 'share', 'applications', app.desktop]),
-        })).filter(app => GLib.file_test(app.path, GLib.FileTest.IS_REGULAR));
-        return [...flags, ...desktops];
-    }
-
-    // The [Desktop Entry] group of a desktop file's lines: its first and last
-    // line's index, and the index of its Exec and Pear Up's key, or -1.
-    _desktopEntry(lines) {
-        const first = lines.findIndex(line => line.trim() === '[Desktop Entry]');
-        if (first < 0)
-            return null;
-        let last = lines.length - 1;
-        for (let i = first + 1; i < lines.length; i++) {
-            if (lines[i].startsWith('[')) {
-                last = i - 1;
-                break;
-            }
-        }
-        const find = key => {
-            for (let i = first + 1; i <= last; i++) {
-                if (lines[i].startsWith(`${key}=`))
-                    return i;
-            }
-            return -1;
-        };
-        return { first, last, exec: find('Exec'), ours: find(BROWSER_SCROLL_EXEC_KEY) };
-    }
-
-    // An Exec value with the flag put in after the program.
-    _execWithFlag(exec, factor) {
-        const program = exec.startsWith('"') ? exec.match(/^"(?:[^"\\]|\\.)*"/)?.[0] : exec.match(/^\S+/)?.[0];
-        if (!program)
-            throw new Error('its Exec line names no program');
-        return `${program} --enable-features=WaylandUnscaledTouchpadScrolling:scroll_scaling_factor/${factor}` +
-            exec.slice(program.length);
+        const desktops = BROWSER_SCROLL_DESKTOP_APPS.map(app => {
+            const path = GLib.build_filenamev([home, '.local', 'share', 'applications', app.desktop]);
+            const exists = GLib.file_test(path, GLib.FileTest.IS_REGULAR);
+            const seedFrom = !exists && isRealHome && app.systemDesktop &&
+                GLib.file_test(app.systemDesktop, GLib.FileTest.IS_REGULAR)
+                ? app.systemDesktop : null;
+            return {
+                ...app,
+                kind: 'desktop',
+                path,
+                seedFrom,
+            };
+        }).filter(app => GLib.file_test(app.path, GLib.FileTest.IS_REGULAR) || app.seedFrom !== null);
+        return [...flags, ...desktops, ...discoverElectronScrollTargets(home)];
     }
 
     _readTextOrNull(path) {
@@ -2390,13 +2373,13 @@ export default class GlobalMenuPreferences extends ExtensionPreferences {
         }
     }
 
-    // Whether Pear Up's flag is in the flags files, at what factor, and which
-    // files have an --enable-features of their own and are left alone. On means
-    // the flag is in at least one file.
-    _browserScrollState(home) {
+    // Whether Pear Up's flag is in the flags or desktop files, at what factor,
+    // and which files have an --enable-features of their own and are left alone.
+    _browserScrollState(home, fallbackFactor = null) {
         const browsers = this._browserScrollTargets(home);
         const foreign = [];
         let factor = null;
+        let anyManaged = false;
         for (const target of browsers) {
             let text;
             try {
@@ -2405,37 +2388,48 @@ export default class GlobalMenuPreferences extends ExtensionPreferences {
                 foreign.push(target);
                 continue;
             }
-            if (target.kind === 'desktop') {
-                const lines = text?.split('\n') ?? [];
-                const entry = this._desktopEntry(lines);
-                const exec = entry && entry.exec >= 0 ? lines[entry.exec] : null;
-                if (exec === null)
+            if (target.kind === 'desktop' || target.kind === 'electron') {
+                const info = inspectDesktopScroll(text);
+                if (info.foreign)
                     foreign.push(target);
-                else if (entry.ours >= 0)
-                    factor ??= Number(exec.match(BROWSER_SCROLL_EXEC_FLAG)?.[1] ?? NaN);
-                else if (/ --enable-features[= ]/.test(exec))
-                    foreign.push(target);
+                if (info.managed) {
+                    anyManaged = true;
+                    if (info.factor !== null && Number.isFinite(info.factor))
+                        factor ??= info.factor;
+                }
                 continue;
             }
             const ours = text?.match(BROWSER_SCROLL_FLAG);
-            if (ours)
+            if (ours) {
+                anyManaged = true;
                 factor ??= Number(ours[1]);
-            else if (text && /^\s*--enable-features[=\s]/m.test(text))
+            } else if (text && /^\s*--enable-features[=\s]/m.test(text)) {
                 foreign.push(target);
+            }
         }
-        return { browsers, foreign, installed: factor !== null, factor };
+        if (factor === null && anyManaged)
+            factor = fallbackFactor ?? macFactor(this._scrollLevel());
+        return { browsers, foreign, installed: anyManaged || factor !== null, factor };
     }
 
-    // Writes Pear Up's flag with `factor` into each browser's flags file, or
-    // with null takes Pear Up's two lines out again, removing a file that is
-    // then empty. Everything else in the files stays as it was. Returns what
-    // went wrong, or null.
+    // Writes Pear Up's flag with `factor` into each browser's flags file and
+    // each Chromium / Electron desktop or autostart entry, or with null removes
+    // Pear Up's lines and restores originals. Returns what went wrong, or null.
     _setBrowserScroll(factor, home) {
         const failed = [];
         for (const target of this._browserScrollTargets(home)) {
             try {
                 if (target.kind === 'desktop') {
-                    this._setDesktopScroll(target, factor);
+                    const desired = factor === null
+                        ? null
+                        : `--enable-features=WaylandUnscaledTouchpadScrolling:scroll_scaling_factor/${factor}`;
+                    applyDesktopTarget(target, desired);
+                    continue;
+                }
+                if (target.kind === 'electron') {
+                    const supports = factor !== null &&
+                        binarySupportsUnscaledSync(target.binaryPath, home, target.appImageInnerBin);
+                    applyDesktopTarget(target, desiredElectronFlags(supports, factor), { stripOzone: true });
                     continue;
                 }
                 const text = this._readTextOrNull(target.path);
@@ -2469,37 +2463,6 @@ export default class GlobalMenuPreferences extends ExtensionPreferences {
             }
         }
         return failed.length ? `Could not ${factor === null ? 'change' : 'write'} ${failed.join('; ')}` : null;
-    }
-
-    // Puts the flag with `factor` into a desktop file's Exec line, keeping
-    // the line as it was in Pear Up's key, or with null puts that line back
-    // and takes the key out. The rest of the file stays as it was. An Exec of
-    // the app's own with --enable-features is left alone.
-    _setDesktopScroll(target, factor) {
-        const text = this._readTextOrNull(target.path);
-        if (text === null)
-            return;
-        const lines = text.split('\n');
-        const entry = this._desktopEntry(lines);
-        if (!entry || entry.exec < 0)
-            throw new Error('it has no Exec line');
-        let original = lines[entry.exec].slice('Exec='.length);
-        if (entry.ours >= 0)
-            original = lines[entry.ours].slice(BROWSER_SCROLL_EXEC_KEY.length + 1);
-        else if (factor === null || / --enable-features[= ]/.test(original))
-            return;
-        if (factor === null) {
-            lines[entry.exec] = `Exec=${original}`;
-            lines.splice(entry.ours, 1);
-        } else {
-            lines[entry.exec] = `Exec=${this._execWithFlag(original, factor)}`;
-            if (entry.ours >= 0)
-                lines[entry.ours] = `${BROWSER_SCROLL_EXEC_KEY}=${original}`;
-            else
-                lines.splice(entry.exec + 1, 0, `${BROWSER_SCROLL_EXEC_KEY}=${original}`);
-        }
-        Gio.File.new_for_path(target.path).replace_contents(new TextEncoder().encode(lines.join('\n')), null, false,
-            Gio.FileCreateFlags.NONE, null);
     }
 
     // macOS momentum in Firefox: one switch, writing the block into user.js

@@ -459,6 +459,403 @@ PY
                 ;;
         esac
     fi
+
+    # Reconcile Firefox user.js multiplier + browser/Electron .desktop & autostart scroll flags
+    local is_real_home="true"
+    [[ -n "${PEAR_UP_HOME:-}" ]] && is_real_home="false"
+    local scroll_out
+    scroll_out="$(python3 - "$HOME_DIR" "$CONFIG_DIR" "$CHECK_ONLY" "$is_real_home" <<'PY'
+import configparser, json, os, re, shutil, subprocess, sys
+
+home_dir, config_dir = sys.argv[1], sys.argv[2]
+check_only = sys.argv[3] == 'true'
+is_real_home = sys.argv[4] == 'true'
+
+SCROLL_EXEC_KEY = 'X-Pear-Up-Scroll-Exec'
+SCROLL_SEEDED_KEY = 'X-Pear-Up-Seeded'
+FEATURE = 'WaylandUnscaledTouchpadScrolling'
+OWN_UNSCALED_RE = re.compile(r'\s+--enable-features=WaylandUnscaledTouchpadScrolling:scroll_scaling_factor/([0-9.]+)(?=\s|$)')
+OWN_OZONE_RE = re.compile(r'\s+--ozone-platform=(?:x11|wayland)(?=\s|$)')
+EXTRACT_FACTOR_RE = re.compile(r'--enable-features=WaylandUnscaledTouchpadScrolling:scroll_scaling_factor/([0-9.]+)(?=\s|$)')
+FLAG_LINE_RE = re.compile(r'^--enable-features=WaylandUnscaledTouchpadScrolling:scroll_scaling_factor/([0-9.]+)$', re.M)
+FOREIGN_FEATURES_RE = re.compile(r'(?:^|\s)--enable-features[=\s]')
+
+def read_text(path):
+    try:
+        with open(path, 'r', encoding='utf-8') as f:
+            return f.read()
+    except OSError:
+        return None
+
+def write_text(path, text):
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    with open(path, 'w', encoding='utf-8') as f:
+        f.write(text)
+
+# 1. Compute expected scroll level & Firefox multiplier
+scroll_lua = read_text(os.path.join(config_dir, 'libinput', 'plugins', '10-pear-up-scroll-acceleration.lua'))
+scroll_level = 1.0
+if scroll_lua and 'Pear Up' in scroll_lua:
+    if re.search(r'^local ENGINE = true$', scroll_lua, re.M):
+        scroll_level = 0.34
+    else:
+        m = re.search(r'^local SPEED = ([0-9.]+)$', scroll_lua, re.M)
+        if m:
+            try:
+                v = float(m.group(1))
+                if v > 0:
+                    scroll_level = v
+            except ValueError:
+                pass
+
+mac_scale = round(8.8 / (10.5 * scroll_level), 2)
+expected_ff_mult = f'{mac_scale * 10:.1f}'
+
+ff_roots = [
+    os.path.join(home_dir, '.var', 'app', 'org.mozilla.firefox', '.mozilla', 'firefox'),
+    os.path.join(home_dir, '.var', 'app', 'org.mozilla.firefox', 'config', 'mozilla', 'firefox'),
+    os.path.join(home_dir, '.mozilla', 'firefox'),
+    os.path.join(home_dir, '.config', 'mozilla', 'firefox'),
+]
+FF_BEGIN = '// Pear Up: macOS momentum (Keyboard → Trackpad). Switch it off there to remove these lines.'
+FF_END = '// Pear Up: end of macOS momentum'
+FF_MULT_PREFIX = 'user_pref("apz.gtk.pangesture.pixel_delta_mode_multiplier", '
+FF_DESIRED = f'{FF_MULT_PREFIX}"{expected_ff_mult}");'
+
+for root in ff_roots:
+    ini_path = os.path.join(root, 'profiles.ini')
+    if not os.path.isfile(ini_path):
+        continue
+    cp = configparser.RawConfigParser()
+    try:
+        cp.read(ini_path, encoding='utf-8')
+    except Exception:
+        continue
+    for sec in cp.sections():
+        if not sec.startswith('Profile') or not cp.has_option(sec, 'Path'):
+            continue
+        rel = cp.get(sec, 'Path')
+        is_rel = cp.get(sec, 'IsRelative', fallback='1') != '0'
+        prof_dir = os.path.join(root, rel) if is_rel else rel
+        user_js = os.path.join(prof_dir, 'user.js')
+        txt = read_text(user_js)
+        if not txt:
+            continue
+        lines = txt.split('\n')
+        if FF_BEGIN not in lines:
+            continue
+        b = lines.index(FF_BEGIN)
+        try:
+            e = lines.index(FF_END, b)
+        except ValueError:
+            continue
+        changed = False
+        for idx in range(b + 1, e):
+            if lines[idx].startswith(FF_MULT_PREFIX) and lines[idx] != FF_DESIRED:
+                lines[idx] = FF_DESIRED
+                changed = True
+        if changed:
+            if check_only:
+                print(f'FF_DRIFT:{user_js}:{expected_ff_mult}')
+            else:
+                write_text(user_js, '\n'.join(lines))
+                print(f'FF_HEALED:{user_js}:{expected_ff_mult}')
+        else:
+            print(f'FF_OK:{user_js}')
+
+# 2. Discover browser & Electron desktop/autostart scroll targets
+def parse_sections(lines):
+    secs = []
+    i = 0
+    while i < len(lines):
+        t = lines[i].strip()
+        if not (t.startswith('[') and t.endswith(']')):
+            i += 1
+            continue
+        start = i
+        end = len(lines) - 1
+        for j in range(i + 1, len(lines)):
+            tj = lines[j].strip()
+            if tj.startswith('[') and tj.endswith(']'):
+                end = j - 1
+                break
+        ex = ours = seeded = -1
+        for j in range(start + 1, end + 1):
+            if ex < 0 and lines[j].startswith('Exec='):
+                ex = j
+            elif ours < 0 and lines[j].startswith(SCROLL_EXEC_KEY + '='):
+                ours = j
+            elif seeded < 0 and lines[j].startswith(SCROLL_SEEDED_KEY + '='):
+                seeded = j
+        secs.append({'header': t, 'start': start, 'end': end, 'exec': ex, 'ours': ours, 'seeded': seeded})
+        i = end + 1
+    return secs
+
+def inspect_desktop(text):
+    if text is None:
+        return {'exists': False, 'managed': False, 'foreign': False, 'factor': None}
+    lines = text.split('\n')
+    secs = parse_sections(lines)
+    main = next((s for s in secs if s['header'] == '[Desktop Entry]'), None)
+    if not main or main['exec'] < 0:
+        return {'exists': True, 'managed': False, 'foreign': True, 'factor': None}
+    exec_line = lines[main['exec']][len('Exec='):]
+    if main['ours'] >= 0:
+        m = EXTRACT_FACTOR_RE.search(exec_line)
+        return {'exists': True, 'managed': True, 'foreign': False, 'factor': m.group(1) if m else None}
+    stripped = OWN_UNSCALED_RE.sub('', exec_line)
+    if FOREIGN_FEATURES_RE.search(stripped):
+        return {'exists': True, 'managed': False, 'foreign': True, 'factor': None}
+    m = EXTRACT_FACTOR_RE.search(exec_line)
+    if m:
+        return {'exists': True, 'managed': True, 'foreign': False, 'factor': m.group(1)}
+    return {'exists': True, 'managed': False, 'foreign': False, 'factor': None}
+
+def insert_flags(clean_exec, flags_str):
+    if not flags_str:
+        return clean_exec
+    fm = re.match(r'^((?:"(?:[^"\\]|\\.)*"|\S*flatpak)\s+run\b(?:\s+--[^\s]+)*\s+([A-Za-z0-9_.-]+\.[A-Za-z0-9_.-]+))(.*)$', clean_exec)
+    if fm:
+        return f'{fm.group(1)} {flags_str}{fm.group(3)}'
+    pm = re.match(r'^"(?:[^"\\]|\\.)*"', clean_exec) if clean_exec.startswith('"') else re.match(r'^\S+', clean_exec)
+    if not pm:
+        return clean_exec
+    prog = pm.group(0)
+    return f'{prog} {flags_str}{clean_exec[len(prog):]}'
+
+def rewrite_desktop(text, desired_flags, strip_ozone=False, mark_seeded=False):
+    lines = text.split('\n')
+    secs = parse_sections(lines)
+    main = next((s for s in secs if s['header'] == '[Desktop Entry]'), None)
+    if not main or main['exec'] < 0:
+        return text, True
+    for s in secs:
+        if s['exec'] < 0 or s['ours'] >= 0:
+            continue
+        raw = lines[s['exec']][len('Exec='):]
+        if FOREIGN_FEATURES_RE.search(OWN_UNSCALED_RE.sub('', raw)):
+            return text, True
+    for s in reversed(secs):
+        if s['exec'] < 0:
+            continue
+        if s['ours'] >= 0:
+            orig = lines[s['ours']][len(SCROLL_EXEC_KEY) + 1:]
+        else:
+            orig = OWN_UNSCALED_RE.sub('', lines[s['exec']][len('Exec='):])
+            if strip_ozone:
+                orig = OWN_OZONE_RE.sub('', orig)
+        lines[s['exec']] = f'Exec={insert_flags(orig, desired_flags)}'
+        if s['ours'] >= 0:
+            lines[s['ours']] = f'{SCROLL_EXEC_KEY}={orig}'
+        else:
+            lines.insert(s['exec'] + 1, f'{SCROLL_EXEC_KEY}={orig}')
+    if mark_seeded:
+        updated_main = next((s for s in parse_sections(lines) if s['header'] == '[Desktop Entry]'), None)
+        if updated_main and updated_main['seeded'] < 0:
+            ins_at = updated_main['ours'] + 1 if updated_main['ours'] >= 0 else updated_main['exec'] + 1
+            lines.insert(ins_at, f'{SCROLL_SEEDED_KEY}=true')
+    return '\n'.join(lines), False
+
+cache_dir = os.environ.get('XDG_CACHE_HOME') or os.path.join(home_dir, '.cache')
+cache_file = os.path.join(cache_dir, 'pear-up', 'electron-scroll-cache.json')
+try:
+    probe_cache = json.loads(read_text(cache_file) or '{}')
+    if not isinstance(probe_cache, dict):
+        probe_cache = {}
+except Exception:
+    probe_cache = {}
+cache_dirty = False
+
+def supports_unscaled(bin_path, inner_bin=None):
+    global cache_dirty
+    try:
+        st = os.stat(bin_path)
+        sig = f'{st.st_size}:{int(st.st_mtime)}'
+    except OSError:
+        return False
+    entry = probe_cache.get(bin_path)
+    if isinstance(entry, dict) and entry.get('sig') == sig and isinstance(entry.get('supports'), bool):
+        return entry['supports']
+    ok = False
+    if bin_path.endswith('.AppImage') and inner_bin and shutil.which('unsquashfs'):
+        try:
+            off_res = subprocess.run([bin_path, '--appimage-offset'], capture_output=True, text=True, timeout=5)
+            off = off_res.stdout.strip()
+            if off.isdigit():
+                p1 = subprocess.Popen(['unsquashfs', '-o', off, '-cat', bin_path, inner_bin],
+                                      stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
+                p2 = subprocess.Popen(['grep', '-Fq', FEATURE], stdin=p1.stdout,
+                                      stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+                p1.stdout.close()
+                p2.wait(timeout=15)
+                p1.wait(timeout=5)
+                ok = (p2.returncode == 0)
+        except Exception:
+            ok = False
+    else:
+        try:
+            res = subprocess.run(['grep', '-Fq', FEATURE, bin_path],
+                                 stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=15)
+            ok = (res.returncode == 0)
+        except Exception:
+            ok = False
+    probe_cache[bin_path] = {'sig': sig, 'supports': ok}
+    cache_dirty = True
+    return ok
+
+apps_dir = os.path.join(home_dir, '.local', 'share', 'applications')
+autostart_dir = os.path.join(config_dir, 'autostart')
+
+ELECTRON_APPS = [
+    {'name': 'Claude', 'desktops': ['com.anthropic.Claude.desktop'], 'system': [], 'autostarts': [],
+     'bins': ['.local/opt/claude-desktop/current/app/claude-desktop', '/opt/Claude/claude-desktop'], 'inner': None},
+    {'name': 'Vesktop', 'desktops': ['dev.vencord.Vesktop.desktop'],
+     'system': ['/var/lib/flatpak/exports/share/applications/dev.vencord.Vesktop.desktop',
+                '.local/share/flatpak/exports/share/applications/dev.vencord.Vesktop.desktop'],
+     'autostarts': [],
+     'bins': ['/var/lib/flatpak/app/dev.vencord.Vesktop/current/active/files/bin/vesktop/vesktop.bin',
+              '.local/share/flatpak/app/dev.vencord.Vesktop/current/active/files/bin/vesktop/vesktop.bin'], 'inner': None},
+    {'name': '1Password', 'desktops': ['1password.desktop', 'com.onepassword.OnePassword.desktop'],
+     'system': ['/usr/share/applications/1password.desktop'],
+     'autostarts': ['com.onepassword.OnePassword.desktop'],
+     'bins': ['/opt/1Password/1password', '/usr/lib/opt/1Password/1password'], 'inner': None},
+    {'name': 'Cursor', 'desktops': ['cursor.desktop', 'cursor-url-handler.desktop'],
+     'system': ['/usr/share/applications/cursor.desktop'], 'autostarts': [],
+     'bins': ['Applications/cursor.AppImage', '/usr/share/cursor/cursor'], 'inner': 'usr/bin/cursor'},
+    {'name': 'Antigravity', 'desktops': ['antigravity-app.desktop'], 'system': [], 'autostarts': [],
+     'bins': ['.local/opt/antigravity-app/antigravity'], 'inner': None},
+    {'name': 'Antigravity IDE', 'desktops': ['antigravity-ide.desktop'], 'system': [], 'autostarts': [],
+     'bins': ['.local/opt/antigravity-ide/antigravity-ide'], 'inner': None},
+]
+
+def resolve_path(p):
+    return p if p.startswith('/') else os.path.join(home_dir, p)
+
+electron_targets = []
+for app in ELECTRON_APPS:
+    bins = [resolve_path(b) for b in app['bins'] if is_real_home or not b.startswith('/')]
+    bin_path = next((b for b in bins if os.path.isfile(b)), None)
+    if not bin_path:
+        continue
+    seeds = [resolve_path(s) for s in app['system'] if is_real_home or not s.startswith('/')]
+    seed = next((s for s in seeds if os.path.isfile(s)), None)
+    seed_base = os.path.basename(seed) if seed else None
+    matched_primary = False
+    for dname in app['desktops']:
+        upath = os.path.join(apps_dir, dname)
+        if os.path.isfile(upath):
+            electron_targets.append({'name': app['name'], 'path': upath, 'seed': None, 'bin': bin_path, 'inner': app['inner']})
+            if dname == seed_base or not seed_base:
+                matched_primary = True
+    if not matched_primary and seed and seed_base:
+        electron_targets.append({'name': app['name'], 'path': os.path.join(apps_dir, seed_base), 'seed': seed, 'bin': bin_path, 'inner': app['inner']})
+    for aname in app['autostarts']:
+        apath = os.path.join(autostart_dir, aname)
+        if os.path.isfile(apath):
+            electron_targets.append({'name': f"{app['name']} (autostart)", 'path': apath, 'seed': None, 'bin': bin_path, 'inner': app['inner']})
+
+browser_desktops = []
+for bname, dfile, sys_seed in [
+    ('ChatGPT', 'chatgpt.desktop', None),
+    ('Brave', 'com.brave.Browser.desktop', '/usr/share/applications/com.brave.Browser.desktop' if is_real_home else None),
+    ('Brave', 'brave-browser.desktop', '/usr/share/applications/brave-browser.desktop' if is_real_home else None),
+]:
+    upath = os.path.join(apps_dir, dfile)
+    exists = os.path.isfile(upath)
+    seed = sys_seed if (not exists and sys_seed and os.path.isfile(sys_seed)) else None
+    if exists or seed:
+        browser_desktops.append({'name': bname, 'path': upath, 'seed': seed})
+
+best_factor = None
+best_mtime = -1.0
+any_managed = False
+
+for fp in [
+    os.path.join(home_dir, '.var', 'app', 'com.brave.Browser', 'config', 'brave-flags.conf'),
+    os.path.join(config_dir, 'brave-flags.conf'),
+    os.path.join(home_dir, '.var', 'app', 'org.chromium.Chromium', 'config', 'chromium-flags.conf'),
+    os.path.join(home_dir, '.var', 'app', 'com.google.Chrome', 'config', 'chrome-flags.conf'),
+]:
+    txt = read_text(fp)
+    if not txt:
+        continue
+    m = FLAG_LINE_RE.search(txt)
+    if m:
+        any_managed = True
+        mt = os.path.getmtime(fp) if os.path.isfile(fp) else 0.0
+        if mt >= best_mtime:
+            best_mtime = mt
+            best_factor = m.group(1)
+
+for t in browser_desktops + electron_targets:
+    info = inspect_desktop(read_text(t['path']))
+    if info['managed']:
+        any_managed = True
+        if info['factor'] is not None:
+            mt = os.path.getmtime(t['path']) if os.path.isfile(t['path']) else 0.0
+            if mt >= best_mtime:
+                best_mtime = mt
+                best_factor = info['factor']
+
+if any_managed or best_factor is not None:
+    factor = best_factor if best_factor is not None else f'{mac_scale:g}'
+    bflag = f'--enable-features=WaylandUnscaledTouchpadScrolling:scroll_scaling_factor/{factor}'
+    for t in browser_desktops:
+        cur = read_text(t['path'])
+        src = cur if cur is not None else read_text(t['seed'])
+        if src is None:
+            continue
+        new_txt, skipped = rewrite_desktop(src, bflag, strip_ozone=False, mark_seeded=(cur is None))
+        if skipped:
+            continue
+        if cur != new_txt:
+            if check_only:
+                print(f"DESKTOP_DRIFT:{t['name']} ({t['path']})")
+            else:
+                write_text(t['path'], new_txt)
+                print(f"DESKTOP_HEALED:{t['name']} ({t['path']})")
+        else:
+            print(f"DESKTOP_OK:{t['name']}")
+
+    for t in electron_targets:
+        cur = read_text(t['path'])
+        src = cur if cur is not None else read_text(t['seed'])
+        if src is None:
+            continue
+        sup = supports_unscaled(t['bin'], t['inner'])
+        eflag = f'--ozone-platform=wayland --enable-features=WaylandUnscaledTouchpadScrolling:scroll_scaling_factor/{factor}' if sup else '--ozone-platform=x11'
+        new_txt, skipped = rewrite_desktop(src, eflag, strip_ozone=True, mark_seeded=(cur is None))
+        if skipped:
+            continue
+        if cur != new_txt:
+            if check_only:
+                print(f"ELECTRON_DRIFT:{t['name']} ({t['path']})")
+            else:
+                write_text(t['path'], new_txt)
+                print(f"ELECTRON_HEALED:{t['name']} ({t['path']})")
+        else:
+            print(f"ELECTRON_OK:{t['name']}")
+
+if cache_dirty and not check_only:
+    try:
+        write_text(cache_file, json.dumps(probe_cache, indent=2) + '\n')
+    except Exception:
+        pass
+PY
+    )"
+    while IFS= read -r line; do
+        case "$line" in
+            FF_OK:*) echo "OK: Firefox momentum multiplier in sync (${line#FF_OK:})" ;;
+            FF_DRIFT:*) record_issue "Firefox momentum multiplier differs from scroll plugin (${line#FF_DRIFT:})" ;;
+            FF_HEALED:*) record_healed "Updated Firefox momentum multiplier (${line#FF_HEALED:})" ;;
+            DESKTOP_OK:*) echo "OK: ${line#DESKTOP_OK:} desktop scroll flags in sync" ;;
+            DESKTOP_DRIFT:*) record_issue "Browser desktop scroll flags out of sync: ${line#DESKTOP_DRIFT:}" ;;
+            DESKTOP_HEALED:*) record_healed "Synced browser desktop scroll flags: ${line#DESKTOP_HEALED:}" ;;
+            ELECTRON_OK:*) echo "OK: ${line#ELECTRON_OK:} Electron scroll flags in sync" ;;
+            ELECTRON_DRIFT:*) record_issue "Electron scroll flags out of sync: ${line#ELECTRON_DRIFT:}" ;;
+            ELECTRON_HEALED:*) record_healed "Synced Electron scroll flags: ${line#ELECTRON_HEALED:}" ;;
+        esac
+    done <<< "$scroll_out"
 }
 
 query_dbus_string() {

@@ -142,9 +142,9 @@ if $RESET_SETTINGS; then
     fi
 
     if command -v python3 >/dev/null 2>&1; then
-        python3 - "${XDG_CONFIG_HOME:-$HOME/.config}" <<'PY' 2>/dev/null || true
+        python3 - "${XDG_CONFIG_HOME:-$HOME/.config}" "$APPS_DIR" <<'PY' 2>/dev/null || true
 import json, os, re, sys
-config_dir = sys.argv[1]
+config_dir, apps_dir = sys.argv[1], sys.argv[2]
 MANAGED = {
     ('ctrl+insert', 'workbench.action.terminal.copySelection', 'terminalFocus && terminalTextSelected'),
     ('ctrl+insert', 'filesExplorer.copy', 'filesExplorerFocus && !inputFocus'),
@@ -170,8 +170,62 @@ for ide in ('Cursor', 'Antigravity IDE', 'Code'):
     else:
         with open(kb_path, 'w', encoding='utf-8') as f:
             f.write(json.dumps(kept, indent=4) + '\n')
+
+# Restore any .desktop / autostart files managed via X-Pear-Up-Scroll-Exec
+SCROLL_KEY = 'X-Pear-Up-Scroll-Exec='
+SEEDED_LINE = 'X-Pear-Up-Seeded=true'
+for ddir in (apps_dir, os.path.join(config_dir, 'autostart')):
+    if not os.path.isdir(ddir):
+        continue
+    for fname in os.listdir(ddir):
+        if not fname.endswith('.desktop'):
+            continue
+        fpath = os.path.join(ddir, fname)
+        if not os.path.isfile(fpath):
+            continue
+        try:
+            text = open(fpath, 'r', encoding='utf-8').read()
+        except Exception:
+            continue
+        if SCROLL_KEY not in text and SEEDED_LINE not in text:
+            continue
+        lines = text.split('\n')
+        if any(l.strip() == SEEDED_LINE for l in lines):
+            try:
+                os.remove(fpath)
+            except OSError:
+                pass
+            continue
+        out = []
+        i = 0
+        changed = False
+        while i < len(lines):
+            if lines[i].startswith('Exec='):
+                # Look ahead inside current section for X-Pear-Up-Scroll-Exec=
+                j = i + 1
+                ours_idx = -1
+                while j < len(lines) and not (lines[j].strip().startswith('[') and lines[j].strip().endswith(']')):
+                    if lines[j].startswith(SCROLL_KEY):
+                        ours_idx = j
+                        break
+                    j += 1
+                if ours_idx >= 0:
+                    orig = lines[ours_idx][len(SCROLL_KEY):]
+                    out.append(f'Exec={orig}')
+                    for k in range(i + 1, j + 1):
+                        if k != ours_idx:
+                            out.append(lines[k])
+                    i = j + 1
+                    changed = True
+                    continue
+            out.append(lines[i])
+            i += 1
+        if changed:
+            with open(fpath, 'w', encoding='utf-8') as f:
+                f.write('\n'.join(out))
 PY
     fi
+    rm -f "${XDG_CACHE_HOME:-$HOME/.cache}/pear-up/electron-scroll-cache.json" 2>/dev/null || true
 
     # Outright overwrites: reset only if untouched since prefs wrote them.
     reset_if_matches "$D2D_SCHEMA" hot-keys 'false' --schemadir "$D2D_SCHEMAS"

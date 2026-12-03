@@ -145,6 +145,41 @@ cat > "$FAKE_HOME/.var/app/com.brave.Browser/config/brave-flags.conf" <<'FLAGS'
 # Pear Up: touchpad scrolling at macOS’s or GNOME’s scale (Keyboard → Trackpad)
 --enable-features=WaylandUnscaledTouchpadScrolling:scroll_scaling_factor/1.5
 FLAGS
+cat > "$FAKE_HOME/.config/libinput/plugins/10-pear-up-scroll-acceleration.lua" <<'LUA'
+-- Pear Up
+local SPEED = 0.7
+local ENGINE = true
+LUA
+mkdir -p "$FAKE_HOME/.var/app/org.mozilla.firefox/.mozilla/firefox/a.default" \
+    "$FAKE_HOME/.local/opt/claude-desktop/current/app" \
+    "$FAKE_HOME/.local/opt/antigravity-app" \
+    "$FAKE_HOME/.local/share/applications"
+cat > "$FAKE_HOME/.var/app/org.mozilla.firefox/.mozilla/firefox/profiles.ini" <<'INI'
+[Profile0]
+Name=default
+IsRelative=1
+Path=a.default
+INI
+cat > "$FAKE_HOME/.var/app/org.mozilla.firefox/.mozilla/firefox/a.default/user.js" <<'FF'
+// Pear Up: macOS momentum (Keyboard → Trackpad). Switch it off there to remove these lines.
+user_pref("apz.gtk.kinetic_scroll.enabled", true);
+user_pref("apz.gtk.pangesture.pixel_delta_mode_multiplier", "12.0");
+// Pear Up: end of macOS momentum
+FF
+printf 'ELF Electron/45.3.3 WaylandUnscaledTouchpadScrolling\n' > "$FAKE_HOME/.local/opt/claude-desktop/current/app/claude-desktop"
+printf 'ELF Electron/44.9.1\n' > "$FAKE_HOME/.local/opt/antigravity-app/antigravity"
+cat > "$FAKE_HOME/.local/share/applications/com.anthropic.Claude.desktop" <<'DESK'
+[Desktop Entry]
+Name=Claude
+Exec=/opt/claude %U
+Type=Application
+DESK
+cat > "$FAKE_HOME/.local/share/applications/antigravity-app.desktop" <<'DESK'
+[Desktop Entry]
+Name=Antigravity
+Exec=/opt/antigravity %U
+Type=Application
+DESK
 
 printf "'<ctrl><shift>c'\n" > "$FAKE_STATE/org.gnome.Ptyxis.Shortcuts|copy-clipboard"
 printf "'<ctrl><shift>v|<shift>Insert'\n" > "$FAKE_STATE/org.gnome.Ptyxis.Shortcuts|paste-clipboard"
@@ -183,6 +218,8 @@ check_contains "--check flags RWC v25 on GNOME 51" "$check_out" "ISSUE: rounded-
 check_contains "--check flags missing Ptyxis copy-clipboard" "$check_out" "ISSUE: org.gnome.Ptyxis.Shortcuts copy-clipboard is missing <ctrl>Insert"
 check_contains "--check flags missing screensaver fallback" "$check_out" "ISSUE: org.gnome.settings-daemon.plugins.media-keys screensaver is missing <Super><Control>q"
 check_contains "--check flags Brave native drift" "$check_out" "ISSUE: Brave smooth-scroll flags differ"
+check_contains "--check flags Firefox multiplier drift" "$check_out" "ISSUE: Firefox momentum multiplier differs from scroll plugin"
+check_contains "--check flags Electron scroll drift" "$check_out" "ISSUE: Electron scroll flags out of sync"
 check_contains "--check flags Sleep without hibernate" "$check_out" "ISSUE: UPower CriticalAction is Sleep"
 check_contains "--check flags undersized swap" "$check_out" "ISSUE: Suspend-then-hibernate is enabled but active disk swap"
 check_contains "--check flags low home free space" "$check_out" "ISSUE: Low disk space"
@@ -217,6 +254,9 @@ check "heal reconciles Cursor keybindings.json" "$(test -f "$FAKE_HOME/.config/C
 check "heal reconciles Ptyxis zoom-in" "$(cat "$FAKE_STATE/org.gnome.Ptyxis.Shortcuts|zoom-in")" "<ctrl>plus|<ctrl>equal"
 check "heal reconciles screensaver fallback" "$(cat "$FAKE_STATE/org.gnome.settings-daemon.plugins.media-keys|screensaver")" "['<Super>l', '<Super><Control>q']"
 check_contains "heal syncs native brave-flags.conf" "$(cat "$FAKE_HOME/.config/brave-flags.conf")" "scroll_scaling_factor/1.5"
+check_contains "heal updates Firefox multiplier to match ENGINE=true (24.6)" "$(cat "$FAKE_HOME/.var/app/org.mozilla.firefox/.mozilla/firefox/a.default/user.js")" '"24.6"'
+check_contains "heal promotes Claude (Electron 45+) to native Wayland scaling" "$(cat "$FAKE_HOME/.local/share/applications/com.anthropic.Claude.desktop")" "--ozone-platform=wayland --enable-features=WaylandUnscaledTouchpadScrolling:scroll_scaling_factor/1.5"
+check_contains "heal sets Antigravity (Electron <45) to --ozone-platform=x11" "$(cat "$FAKE_HOME/.local/share/applications/antigravity-app.desktop")" "--ozone-platform=x11"
 check "guardrail: natural-scroll is NEVER touched" "$(grep -c 'natural-scroll' "$FAKE_LOG" || true)" "0"
 check "guardrail: natural-scroll stays false" "$(cat "$FAKE_STATE/org.gnome.desktop.peripherals.touchpad|natural-scroll")" "false"
 
