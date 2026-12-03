@@ -142,7 +142,7 @@ cat > "$rounded/metadata.json" <<'JSON'
   "name": "Rounded Window Corners Reborn (fixture)",
   "description": "Stands in for the extension in tests/lib/check-prefs-here.sh",
   "settings-schema": "org.gnome.shell.extensions.rounded-window-corners-reborn",
-  "shell-version": ["45", "46", "47", "48", "49", "50"],
+  "shell-version": ["45", "46", "47", "48", "49", "50", "51"],
   "version": 25
 }
 JSON
@@ -184,7 +184,7 @@ cat > "$lamp/metadata.json" <<'JSON'
   "uuid": "compiz-alike-magic-lamp-effect@hermes83.github.com",
   "name": "Compiz alike magic lamp effect (fixture)",
   "description": "Stands in for the extension in tests/lib/check-prefs-here.sh",
-  "shell-version": ["45", "46", "47", "48", "49", "50"],
+  "shell-version": ["45", "46", "47", "48", "49", "50", "51"],
   "version": 25
 }
 JSON
@@ -212,7 +212,7 @@ cat > "$blur_ext/metadata.json" <<'JSON'
   "name": "Blur my Shell (fixture)",
   "description": "Stands in for the extension in tests/lib/check-prefs-here.sh",
   "settings-schema": "org.gnome.shell.extensions.blur-my-shell",
-  "shell-version": ["46", "47", "48", "49", "50"],
+  "shell-version": ["46", "47", "48", "49", "50", "51"],
   "version": 74
 }
 JSON

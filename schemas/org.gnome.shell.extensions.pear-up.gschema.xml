@@ -189,6 +189,16 @@
       <description>On battery, the built-in screen switches to the same mode at 60 Hz, and back to the rate it had when the power is plugged in. Only when it is the only monitor; a rate changed by hand on battery is left alone.</description>
     </key>
 
+    <!-- Unprivileged startup self-healing: updates out-of-date helper
+         extensions, reconciles Pear Up's user-space configs, and warns about
+         unsafe critical-battery, swap, or low-disk states at most once per
+         session. -->
+    <key name="self-heal-enabled" type="b">
+      <default>true</default>
+      <summary>Automatically heal helper extensions and check desktop health</summary>
+      <description>Runs once shortly after login to request updates for out-of-date helper extensions, keep Pear Up's user-space shortcuts and browser scroll flags in sync, and warn about unsafe critical-battery, hibernate swap, or low-disk states.</description>
+    </key>
+
     <!-- The floating thumbnail macOS shows after a screenshot. Off by default:
          it is new, and it reads the shell's screenshot notification. -->
     <key name="screenshot-thumbnail" type="b">

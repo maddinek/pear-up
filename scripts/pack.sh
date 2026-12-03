@@ -39,6 +39,8 @@ EXTRA_SOURCES=(
     shellTweaks.js
     smoothBrightness.js
     batteryRefreshRate.js
+    batteryPower.js
+    selfHeal.js
     spacesSpring.js
     gestureDirection.js
     overviewSwipeGuard.js
@@ -50,6 +52,8 @@ EXTRA_SOURCES=(
     util.js
     icons
     libinput
+    scripts/pear-up-power-helper.sh
+    scripts/pear-up-doctor.sh
 )
 
 PACK_ARGS=()

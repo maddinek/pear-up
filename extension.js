@@ -12,6 +12,7 @@ import { DockBounce } from './dockBounce.js';
 import { ShellTweaks, SHELL_TWEAK_KEYS } from './shellTweaks.js';
 import { SmoothBrightness, SMOOTH_BRIGHTNESS_KEY } from './smoothBrightness.js';
 import { BatteryRefreshRate, BATTERY_60HZ_KEY } from './batteryRefreshRate.js';
+import { SelfHeal, SELF_HEAL_KEY } from './selfHeal.js';
 import { SpacesSpring, SPACES_SPRING_KEY } from './spacesSpring.js';
 import { GestureDirection, GESTURE_DIRECTION_KEY } from './gestureDirection.js';
 import { OverviewSwipeGuard } from './overviewSwipeGuard.js';
@@ -105,6 +106,8 @@ export default class GlobalMenuExtension extends Extension {
         this._dockBounce = null;
         this._shellTweaks = null;
         this._smoothBrightness = null;
+        this._batteryRefreshRate = null;
+        this._selfHeal = null;
         this._spacesSpring = null;
         this._gestureDirection = null;
         this._overviewSwipeGuard = null;
@@ -218,6 +221,8 @@ export default class GlobalMenuExtension extends Extension {
                 this._smoothBrightness?.sync();
             else if (key === BATTERY_60HZ_KEY)
                 this._batteryRefreshRate?.sync();
+            else if (key === SELF_HEAL_KEY)
+                this._selfHeal?.sync();
             else if (key === SPACES_SPRING_KEY)
                 this._spacesSpring?.sync();
             else if (key === GESTURE_DIRECTION_KEY)
@@ -285,6 +290,11 @@ export default class GlobalMenuExtension extends Extension {
         // Low Power Mode's 60 Hz on battery, off by default.
         this._guard('watching the power for the refresh rate', () => {
             this._batteryRefreshRate = new BatteryRefreshRate(this.metadata.uuid, this._settings);
+        });
+
+        // Unprivileged startup self-healing and proactive health watchdog.
+        this._guard('starting self-healing', () => {
+            this._selfHeal = new SelfHeal(this.metadata.uuid, this._settings);
         });
 
         // Not an option: a fix for the shell, which throws at the end of a
@@ -1398,6 +1408,8 @@ export default class GlobalMenuExtension extends Extension {
         this._smoothBrightness = null;
         this._guard('restoring the refresh rate', () => this._batteryRefreshRate?.destroy());
         this._batteryRefreshRate = null;
+        this._guard('stopping self-healing', () => this._selfHeal?.destroy());
+        this._selfHeal = null;
 
         this._guard('taking desktop switching off its spring', () => this._spacesSpring?.destroy());
         this._spacesSpring = null;

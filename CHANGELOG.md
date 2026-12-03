@@ -14,6 +14,36 @@ it back when they are switched off.
 
 ### Added
 
+- **GNOME 51 support & helper version checks.** Added `"51"` to `metadata.json`
+  and the test matrices. Preferences now check installed helper extensions'
+  `metadata.json` `shell-version` against the running GNOME Shell major version
+  and show an inline **"Update needed for GNOME &lt;N&gt;"** row with an
+  **Update** button (`InstallRemoteExtension`) when a helper is out of date.
+- **Self-Healing & boot-surviving doctor** (`selfHeal.js`,
+  `scripts/pear-up-doctor.sh`, General ▸ Self-Healing & Health, `self-heal-enabled`
+  default `true`). Runs unprivileged once shortly after login (15 s settle,
+  rate-limited once per session per issue) to request updates for out-of-date
+  helper extensions, reconcile Pear Up's user-space Ptyxis shortcuts,
+  `<Super><Control>q` screensaver fallback, and Brave Flatpak/native smooth
+  scroll flags (never touching touchpad `natural-scroll`), and warn about unsafe
+  critical battery, undersized hibernate swap, or low `< 10 GiB` home disk space.
+  An optional user systemd service (`~/.config/systemd/user/pear-up-health.service`,
+  managed from Preferences and cleaned up by `uninstall.sh`) runs
+  `pear-up-doctor.sh` at graphical login so helper extensions auto-upgrade on
+  the first boot into a new GNOME major release even if GNOME Shell temporarily
+  disables Pear Up.
+- **Mac-like Critical Battery Protection & Closed-Lid Hibernate (2 Hours)**
+  (`batteryPower.js`, `scripts/pear-up-power-helper.sh`, General ▸ On Battery).
+  Preferences inspect UPower `GetCriticalAction`, logind `CanHibernate` /
+  `CanSuspendThenHibernate`, and active non-zram disk swap vs RAM, and invoke a
+  strict fixed-template `pkexec` helper (never called from `extension.js`) to
+  apply or remove `/etc/UPower/UPower.conf.d/50-pear-up-critical.conf`
+  (Hibernate at 5%, critical at 10%) and `/etc/systemd/{sleep,logind}.conf.d/95-pear-up-*.conf`
+  (2-hour `suspend-then-hibernate`, gated on active disk swap ≥ 95% of RAM).
+- **Native Brave support in Smooth Browser Scrolling** (`prefs.js`). Detects
+  and manages `~/.config/brave-flags.conf` alongside Flatpak Brave's
+  `~/.var/app/com.brave.Browser/config/brave-flags.conf` when
+  `/usr/bin/brave-browser` or `~/.config/BraveSoftware` is present.
 - **Low Power Mode: 60 Hz** (General ▸ On Battery, off). On battery the
   built-in screen switches, through Mutter's DisplayConfig, to the mode of the
   same size closest to 60 Hz, refreshing the same way (variable refresh stays

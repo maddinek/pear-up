@@ -11,6 +11,7 @@ declare -A IMAGE_FOR=(
     [48]=fedora:42
     [49]=fedora:43
     [50]=fedora:44
+    [51]=fedora:45
 )
 
-ALL_VERSIONS=(45 46 47 48 49 50)
+ALL_VERSIONS=(45 46 47 48 49 50 51)

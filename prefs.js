@@ -18,6 +18,14 @@ import {
     steamRoots,
     steamState,
 } from './steamButtons.js';
+import {
+    formatGiB,
+    inspectPowerState,
+    isHealthServiceInstalled,
+    runDoctor,
+    runPowerHelper,
+    setHealthServiceEnabled,
+} from './batteryPower.js';
 
 // The dock itself is Dash to Dock; these pages only drive its settings so the
 // whole macOS-style desktop can be configured from one window.
@@ -272,7 +280,13 @@ const BROWSER_SCROLL_FLAG = /^--enable-features=WaylandUnscaledTouchpadScrolling
 const BROWSER_SCROLL_EXEC_FLAG = / --enable-features=WaylandUnscaledTouchpadScrolling:scroll_scaling_factor\/([0-9.]+)(?= |$)/;
 const BROWSER_SCROLL_EXEC_KEY = 'X-Pear-Up-Scroll-Exec';
 const BROWSER_SCROLL_BROWSERS = [
-    { name: 'Brave', app: 'com.brave.Browser', file: 'brave-flags.conf' },
+    {
+        name: 'Brave',
+        app: 'com.brave.Browser',
+        file: 'brave-flags.conf',
+        nativeBins: ['/usr/bin/brave-browser'],
+        nativeDirs: ['BraveSoftware'],
+    },
     { name: 'Chromium', app: 'org.chromium.Chromium', file: 'chromium-flags.conf' },
     { name: 'Google Chrome', app: 'com.google.Chrome', file: 'chrome-flags.conf' },
 ];
@@ -695,6 +709,15 @@ export default class GlobalMenuPreferences extends ExtensionPreferences {
         if (!dock) {
             this._buildDockMissingGroup(page);
             return page;
+        }
+
+        if (this._extensionInstalled(DASH_TO_DOCK_UUID) && !this._extensionCompatible(DASH_TO_DOCK_UUID)) {
+            const updateGroup = new Adw.PreferencesGroup({ title: 'Dash to Dock Update' });
+            page.add(updateGroup);
+            this._addExtensionUpdateRow(updateGroup, {
+                uuid: DASH_TO_DOCK_UUID,
+                name: 'Dash to Dock',
+            });
         }
 
         const has = key => this._schemaHasKey(dock, key);
@@ -1416,10 +1439,118 @@ export default class GlobalMenuPreferences extends ExtensionPreferences {
     // Whether an extension is installed, in the places GNOME looks for them:
     // the user's data directory and each system one. Not whether it is on.
     _extensionInstalled(uuid) {
-        return [GLib.get_user_data_dir(), ...GLib.get_system_data_dirs()].some(dir =>
-            GLib.file_test(
-                GLib.build_filenamev([dir, 'gnome-shell', 'extensions', uuid, 'metadata.json']),
-                GLib.FileTest.EXISTS));
+        return this._extensionMetadataPath(uuid) !== null;
+    }
+
+    _extensionMetadataPath(uuid) {
+        for (const dir of [GLib.get_user_data_dir(), ...GLib.get_system_data_dirs()]) {
+            const path = GLib.build_filenamev([dir, 'gnome-shell', 'extensions', uuid, 'metadata.json']);
+            if (GLib.file_test(path, GLib.FileTest.EXISTS))
+                return path;
+        }
+        return null;
+    }
+
+    _extensionMetadata(uuid) {
+        const path = this._extensionMetadataPath(uuid);
+        if (!path)
+            return null;
+        try {
+            const text = this._readTextOrNull(path);
+            return text ? JSON.parse(text) : null;
+        } catch {
+            return null;
+        }
+    }
+
+    _shellMajorVersion() {
+        const major = parseInt(Config.PACKAGE_VERSION, 10);
+        return Number.isFinite(major) && major > 0 ? String(major) : null;
+    }
+
+    _extensionCompatible(uuid) {
+        const major = this._shellMajorVersion();
+        if (!major)
+            return true;
+        const meta = this._extensionMetadata(uuid);
+        const versions = meta?.['shell-version'];
+        if (!Array.isArray(versions))
+            return true;
+        const prefix = `${major}.`;
+        return versions.some(v => {
+            const s = String(v);
+            return s === major || s.startsWith(prefix);
+        });
+    }
+
+    _installRemoteExtension(uuid) {
+        return new Promise((resolve, reject) => {
+            Gio.DBus.session.call(
+                'org.gnome.Shell.Extensions', '/org/gnome/Shell/Extensions',
+                'org.gnome.Shell.Extensions', 'InstallRemoteExtension',
+                new GLib.Variant('(s)', [uuid]), new GLib.VariantType('(s)'),
+                Gio.DBusCallFlags.NONE, 30000, null,
+                (connection, result) => {
+                    try {
+                        resolve(connection.call_finish(result).deepUnpack()[0]);
+                    } catch (e) {
+                        reject(e);
+                    }
+                });
+        });
+    }
+
+    _addExtensionUpdateRow(group, { uuid, name }) {
+        const major = this._shellMajorVersion();
+        const title = major ? `Update needed for GNOME ${major}` : 'Update needed';
+        const baseSubtitle = major
+            ? `${name} does not list GNOME ${major} yet. Update it from GNOME Extensions so it works on this release.`
+            : `${name} needs an update from GNOME Extensions.`;
+        const row = new Adw.ActionRow({ title, subtitle: baseSubtitle });
+        row.set_subtitle_lines(0);
+
+        const button = new Gtk.Button({
+            label: 'Update',
+            valign: Gtk.Align.CENTER,
+        });
+        button.add_css_class('suggested-action');
+        row.add_suffix(button);
+        group.add(row);
+
+        let gone = false;
+        row.connect('destroy', () => {
+            gone = true;
+        });
+
+        button.connect('clicked', () => {
+            button.set_sensitive(false);
+            button.set_label('Updating…');
+            row.set_subtitle(`Requesting an update for ${name} from GNOME Extensions…`);
+            this._installRemoteExtension(uuid).then(status => {
+                if (gone)
+                    return;
+                if (status === 'successful') {
+                    button.set_label('Updated');
+                    row.set_subtitle(`${name} was updated. Log out and back in if GNOME Shell has not reloaded it yet.`);
+                } else if (status === 'cancelled') {
+                    button.set_label('Update');
+                    button.set_sensitive(true);
+                    row.set_subtitle(baseSubtitle);
+                } else {
+                    button.set_label('Retry');
+                    button.set_sensitive(true);
+                    row.set_subtitle(`GNOME Shell returned “${status ?? 'unknown'}” while updating ${name}.`);
+                }
+            }).catch(e => {
+                if (gone)
+                    return;
+                button.set_label('Retry');
+                button.set_sensitive(true);
+                row.set_subtitle(`Could not update ${name}: ${e.message}`);
+            });
+        });
+
+        return row;
     }
 
     // Shown in place of an extension's rows when it is not installed. Nothing
@@ -1659,6 +1790,13 @@ export default class GlobalMenuPreferences extends ExtensionPreferences {
             return;
         }
 
+        if (!this._extensionCompatible(ROUNDED_CORNERS_UUID)) {
+            this._addExtensionUpdateRow(group, {
+                uuid: ROUNDED_CORNERS_UUID,
+                name: 'Rounded Window Corners Reborn',
+            });
+        }
+
         const switchRow = this._addExtensionSwitchRow(group, {
             uuid: ROUNDED_CORNERS_UUID,
             title: 'Rounded Corners',
@@ -1723,6 +1861,13 @@ export default class GlobalMenuPreferences extends ExtensionPreferences {
                 url: MAGIC_LAMP_URL,
             });
             return;
+        }
+
+        if (!this._extensionCompatible(MAGIC_LAMP_UUID)) {
+            this._addExtensionUpdateRow(group, {
+                uuid: MAGIC_LAMP_UUID,
+                name: 'Magic Lamp',
+            });
         }
 
         this._addExtensionSwitchRow(group, {
@@ -2068,7 +2213,7 @@ export default class GlobalMenuPreferences extends ExtensionPreferences {
             const state = this._browserScrollState(home);
             let text = subtitle;
             if (state.browsers.length === 0)
-                text = 'None of Brave, Chromium or Chrome is installed from Flathub, nor ChatGPT.';
+                text = 'None of Brave (native or Flathub), Chromium or Chrome (Flathub), nor ChatGPT is installed.';
             else if (state.foreign.length > 0)
                 text = `${subtitle} Left alone: ${state.foreign.map(target => this._tildePath(target.path)).join(', ')}, ` +
                     'which already set --enable-features. Add ' +
@@ -2115,19 +2260,42 @@ export default class GlobalMenuPreferences extends ExtensionPreferences {
         return [row, speedRow, follow];
     }
 
-    // The Flatpak browsers installed for this user or the system, each with the
-    // flags file it reads from its own config directory, and the Chromium apps
-    // started from a desktop file in the user's own applications directory.
+    // The Flatpak and supported native browsers installed for this user or the
+    // system, each with the flags file it reads from its config directory, and
+    // the Chromium apps started from a desktop file in the user's own
+    // applications directory.
     _browserScrollTargets(home) {
-        const flags = BROWSER_SCROLL_BROWSERS.filter(browser => [
-            GLib.build_filenamev([home, '.var', 'app', browser.app]),
-            GLib.build_filenamev([home, '.local', 'share', 'flatpak', 'app', browser.app]),
-            GLib.build_filenamev(['/var/lib/flatpak/app', browser.app]),
-        ].some(dir => GLib.file_test(dir, GLib.FileTest.IS_DIR))).map(browser => ({
-            ...browser,
-            kind: 'flags',
-            path: GLib.build_filenamev([home, '.var', 'app', browser.app, 'config', browser.file]),
-        }));
+        const flags = [];
+        for (const browser of BROWSER_SCROLL_BROWSERS) {
+            const hasFlatpak = [
+                GLib.build_filenamev([home, '.var', 'app', browser.app]),
+                GLib.build_filenamev([home, '.local', 'share', 'flatpak', 'app', browser.app]),
+                GLib.build_filenamev(['/var/lib/flatpak/app', browser.app]),
+            ].some(dir => GLib.file_test(dir, GLib.FileTest.IS_DIR));
+            if (hasFlatpak) {
+                flags.push({
+                    ...browser,
+                    kind: 'flags',
+                    path: GLib.build_filenamev([home, '.var', 'app', browser.app, 'config', browser.file]),
+                });
+            }
+
+            if (browser.nativeBins || browser.nativeDirs) {
+                const nativeFlagsPath = GLib.build_filenamev([home, '.config', browser.file]);
+                const hasNative =
+                    (browser.nativeBins ?? []).some(bin => GLib.file_test(bin, GLib.FileTest.EXISTS)) ||
+                    (browser.nativeDirs ?? []).some(dir =>
+                        GLib.file_test(GLib.build_filenamev([home, '.config', dir]), GLib.FileTest.IS_DIR)) ||
+                    GLib.file_test(nativeFlagsPath, GLib.FileTest.IS_REGULAR);
+                if (hasNative) {
+                    flags.push({
+                        ...browser,
+                        kind: 'flags',
+                        path: nativeFlagsPath,
+                    });
+                }
+            }
+        }
         const desktops = BROWSER_SCROLL_DESKTOP_APPS.map(app => ({
             ...app,
             kind: 'desktop',
@@ -3569,6 +3737,13 @@ export default class GlobalMenuPreferences extends ExtensionPreferences {
             return;
         }
 
+        if (!this._extensionCompatible(BLUR_MY_SHELL_UUID)) {
+            this._addExtensionUpdateRow(group, {
+                uuid: BLUR_MY_SHELL_UUID,
+                name: 'Blur my Shell',
+            });
+        }
+
         const blur = this._settingsForSchema(BLUR_DOCK_SCHEMA);
         const has = key => this._schemaHasKey(blur, key);
         if (!has('blur') || !has('style-dash-to-dock')) {
@@ -4017,6 +4192,8 @@ export default class GlobalMenuPreferences extends ExtensionPreferences {
 
         this._buildBatteryGroup(page, settings);
 
+        this._buildSelfHealGroup(page, settings);
+
         this._buildSearchGroup(page, settings);
 
         const logoGroup = new Adw.PreferencesGroup({
@@ -4162,12 +4339,12 @@ export default class GlobalMenuPreferences extends ExtensionPreferences {
         }
     }
 
-    // What Pear Up gives up on battery. Each is off by default, as each changes
-    // how things look or feel, and does nothing while the power is plugged in.
+    // What Pear Up gives up on battery, plus Mac-like critical battery and
+    // closed-lid hibernate protection backed by a fixed-template pkexec helper.
     _buildBatteryGroup(page, settings) {
         const group = new Adw.PreferencesGroup({
             title: 'On Battery',
-            description: 'Only while the laptop runs on its battery',
+            description: 'Battery life, critical power safety, and closed-lid hibernation',
         });
         page.add(group);
 
@@ -4178,6 +4355,253 @@ export default class GlobalMenuPreferences extends ExtensionPreferences {
         });
         group.add(row);
         settings.bind('battery-60hz', row, 'active', Gio.SettingsBindFlags.DEFAULT);
+
+        const criticalRow = new Adw.ActionRow({
+            title: 'Critical Battery Protection',
+            subtitle: 'Checking UPower critical battery action…',
+        });
+        criticalRow.set_subtitle_lines(0);
+        const criticalButton = new Gtk.Button({
+            label: 'Apply',
+            valign: Gtk.Align.CENTER,
+            sensitive: false,
+        });
+        criticalRow.add_suffix(criticalButton);
+        group.add(criticalRow);
+
+        const lidRow = new Adw.ActionRow({
+            title: 'Closed-Lid Hibernate (2 Hours)',
+            subtitle: 'Checking swap and hibernation readiness…',
+        });
+        lidRow.set_subtitle_lines(0);
+        const lidButton = new Gtk.Button({
+            label: 'Enable',
+            valign: Gtk.Align.CENTER,
+            sensitive: false,
+        });
+        lidRow.add_suffix(lidButton);
+        group.add(lidRow);
+
+        let gone = false;
+        let busy = false;
+        let lastState = null;
+        let cancellable = new Gio.Cancellable();
+        group.connect('destroy', () => {
+            gone = true;
+            cancellable.cancel();
+        });
+
+        const renderPowerState = (state, errorNote = null) => {
+            if (gone)
+                return;
+            lastState = state;
+            const actionText = state.criticalAction ?? 'unavailable';
+            if (state.pearUpCriticalInstalled) {
+                criticalButton.set_label('Remove');
+                criticalButton.remove_css_class('suggested-action');
+                criticalButton.set_sensitive(!busy);
+                criticalRow.set_subtitle(errorNote ??
+                    `Pear Up drop-in installed (Hibernate at 5%, critical at 10%). Live UPower action: ${actionText}.`);
+            } else {
+                criticalButton.set_label('Apply');
+                criticalButton.add_css_class('suggested-action');
+                criticalButton.set_sensitive(!busy);
+                if (errorNote) {
+                    criticalRow.set_subtitle(errorNote);
+                } else if (state.criticalAction === 'Sleep' && state.canHibernate !== 'yes') {
+                    criticalRow.set_subtitle(
+                        'Warning: UPower critical action is Sleep without hibernation (risk of silent 0% power-off). ' +
+                        'Apply writes /etc/UPower/UPower.conf.d/50-pear-up-critical.conf (Hibernate at 5%, critical at 10%).');
+                } else {
+                    criticalRow.set_subtitle(
+                        `Live UPower critical action: ${actionText}. Apply writes a UPower drop-in for Hibernate at 5% (critical at 10%).`);
+                }
+            }
+
+            const swapText = state.memTotalKb > 0
+                ? `${formatGiB(state.diskSwapKb)} disk swap / ${formatGiB(state.memTotalKb)} RAM`
+                : 'swap status unavailable';
+            if (state.pearUpLidHibernateInstalled) {
+                lidButton.set_label('Disable');
+                lidButton.remove_css_class('suggested-action');
+                lidButton.set_sensitive(!busy);
+                lidRow.set_subtitle(errorNote ??
+                    `Enabled (suspend-then-hibernate after 2 h; ${swapText}).`);
+            } else {
+                lidButton.set_label('Enable');
+                lidButton.add_css_class('suggested-action');
+                lidButton.set_sensitive(!busy && state.swapReady);
+                if (errorNote) {
+                    lidRow.set_subtitle(errorNote);
+                } else if (state.swapReady) {
+                    lidRow.set_subtitle(
+                        `Ready (${swapText}). Sleeps with lid closed, then hibernates after 2 hours to prevent battery drain.`);
+                } else {
+                    lidRow.set_subtitle(
+                        `Requires active disk swap of at least 95% of RAM (${swapText}). Add or enlarge a swapfile first.`);
+                }
+            }
+        };
+
+        const refreshPower = (errorNote = null) => {
+            inspectPowerState(cancellable).then(state => {
+                renderPowerState(state, errorNote);
+            }).catch(() => {
+                if (gone)
+                    return;
+                criticalRow.set_subtitle('Could not inspect UPower state.');
+                lidRow.set_subtitle('Could not inspect hibernation readiness.');
+            });
+        };
+
+        const invokeHelper = (action, rowToUpdate) => {
+            if (busy || gone)
+                return;
+            busy = true;
+            criticalButton.set_sensitive(false);
+            lidButton.set_sensitive(false);
+            rowToUpdate.set_subtitle('Waiting for administrator authorization…');
+            runPowerHelper(this.path, action, cancellable).then(res => {
+                busy = false;
+                if (gone)
+                    return;
+                refreshPower(res.ok ? null : res.message);
+            }).catch(e => {
+                busy = false;
+                if (gone)
+                    return;
+                refreshPower(e.message);
+            });
+        };
+
+        criticalButton.connect('clicked', () => {
+            const action = lastState?.pearUpCriticalInstalled ? 'remove-critical' : 'apply-critical';
+            invokeHelper(action, criticalRow);
+        });
+
+        lidButton.connect('clicked', () => {
+            const action = lastState?.pearUpLidHibernateInstalled ? 'disable-lid-hibernate' : 'enable-lid-hibernate';
+            invokeHelper(action, lidRow);
+        });
+
+        refreshPower();
+    }
+
+    // Self-healing toggles, boot-surviving user systemd unit, and on-demand
+    // health check powered by scripts/pear-up-doctor.sh.
+    _buildSelfHealGroup(page, settings) {
+        const group = new Adw.PreferencesGroup({
+            title: 'Self-Healing &amp; Health',
+            description: 'Keeps helper extensions, user shortcuts, and power safety healthy across GNOME updates',
+        });
+        page.add(group);
+
+        const healRow = new Adw.SwitchRow({
+            title: 'Self-Healing',
+            subtitle: 'Checks helper extensions, Pear Up shortcuts, browser scroll flags, battery safety and disk space after login',
+        });
+        healRow.set_subtitle_lines(0);
+        group.add(healRow);
+        settings.bind('self-heal-enabled', healRow, 'active', Gio.SettingsBindFlags.DEFAULT);
+
+        const serviceSubtitle =
+            'Installs ~/.config/systemd/user/pear-up-health.service so helper extensions are upgraded on first login even after a major GNOME update';
+        const serviceRow = new Adw.SwitchRow({
+            title: 'Auto-Heal Across GNOME Updates',
+            subtitle: serviceSubtitle,
+        });
+        serviceRow.set_subtitle_lines(0);
+        group.add(serviceRow);
+
+        let gone = false;
+        let serviceBusy = false;
+        const cancellable = new Gio.Cancellable();
+        group.connect('destroy', () => {
+            gone = true;
+            cancellable.cancel();
+        });
+
+        serviceBusy = true;
+        serviceRow.set_active(isHealthServiceInstalled());
+        serviceBusy = false;
+
+        serviceRow.connect('notify::active', () => {
+            if (serviceBusy || gone)
+                return;
+            const wanted = serviceRow.active;
+            serviceBusy = true;
+            serviceRow.set_sensitive(false);
+            setHealthServiceEnabled(this.path, wanted).then(() => {
+                if (gone)
+                    return;
+                serviceRow.set_subtitle(serviceSubtitle);
+                serviceRow.set_active(isHealthServiceInstalled());
+                serviceRow.set_sensitive(true);
+                serviceBusy = false;
+            }).catch(e => {
+                if (gone)
+                    return;
+                serviceRow.set_subtitle(`Could not update health service: ${e.message}`);
+                serviceRow.set_active(isHealthServiceInstalled());
+                serviceRow.set_sensitive(true);
+                serviceBusy = false;
+            });
+        });
+
+        const statusRow = new Adw.ActionRow({
+            title: 'Health Status',
+            subtitle: 'Checking system health…',
+        });
+        statusRow.set_subtitle_lines(0);
+        const runButton = new Gtk.Button({
+            label: 'Run Health Check Now',
+            valign: Gtk.Align.CENTER,
+        });
+        statusRow.add_suffix(runButton);
+        group.add(statusRow);
+
+        const refreshHealthSummary = () => {
+            inspectPowerState(cancellable).then(state => {
+                if (gone)
+                    return;
+                if (state.warnings.length === 0) {
+                    const freeText = typeof state.homeFreeBytes === 'number'
+                        ? ` · ${(state.homeFreeBytes / (1024 * 1024 * 1024)).toFixed(1)} GiB free in ~`
+                        : '';
+                    statusRow.set_subtitle(`Healthy${freeText}`);
+                } else {
+                    statusRow.set_subtitle(state.warnings.map(w => w.title).join(' · '));
+                }
+            }).catch(() => {
+                if (!gone)
+                    statusRow.set_subtitle('Ready to run health check');
+            });
+        };
+        refreshHealthSummary();
+
+        runButton.connect('clicked', () => {
+            if (gone)
+                return;
+            runButton.set_sensitive(false);
+            runButton.set_label('Checking…');
+            statusRow.set_subtitle('Running Pear Up health check…');
+            runDoctor(this.path, { checkOnly: false }, cancellable).then(res => {
+                if (gone)
+                    return;
+                runButton.set_label('Run Health Check Now');
+                runButton.set_sensitive(true);
+                if (res.issues.length > 0)
+                    statusRow.set_subtitle(`${res.summary}: ${res.issues[0]}`);
+                else
+                    statusRow.set_subtitle(res.summary);
+            }).catch(e => {
+                if (gone)
+                    return;
+                runButton.set_label('Run Health Check Now');
+                runButton.set_sensitive(true);
+                statusRow.set_subtitle(`Health check failed: ${e.message}`);
+            });
+        });
     }
 
     // How banners come and go only means something while they are in the

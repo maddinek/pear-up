@@ -25,6 +25,7 @@ jobs:
       - run: bash tests/check-uninstall.sh
       - run: bash tests/check-dock-script.sh
       - run: bash tests/check-pack-sources.sh
+      - run: bash tests/check-power-and-doctor.sh
       - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020  # v7.0.0
         with:
           node-version: 22
@@ -65,6 +66,7 @@ jobs:
           - {gnome: 48, image: 'fedora:42'}
           - {gnome: 49, image: 'fedora:43'}
           - {gnome: 50, image: 'fedora:44'}
+          - {gnome: 51, image: 'fedora:45'}
     steps:
       # Before checkout: a bare Fedora image has neither, and the action needs
       # them to fetch the tree.
@@ -86,6 +88,7 @@ jobs:
           - {gnome: 48, image: 'fedora:42'}
           - {gnome: 49, image: 'fedora:43'}
           - {gnome: 50, image: 'fedora:44'}
+          - {gnome: 51, image: 'fedora:45'}
     steps:
       - run: dnf install -q -y git tar
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1

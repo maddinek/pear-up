@@ -22,11 +22,12 @@ declare -A IMAGE_FOR=(
     [48]=fedora:42
     [49]=fedora:43
     [50]=fedora:44
+    [51]=fedora:45
 )
 
 VERSIONS=("$@")
 if [[ ${#VERSIONS[@]} -eq 0 ]]; then
-    VERSIONS=(45 46 47 48 49 50)
+    VERSIONS=(45 46 47 48 49 50 51)
 fi
 
 RUNTIME="${CONTAINER_RUNTIME:-podman}"

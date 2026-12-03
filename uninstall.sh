@@ -51,6 +51,29 @@ if [[ -f "$KEYS_PLUGIN_PATH" ]] && grep -q '^local SHORTCUT_KEYS = ' "$KEYS_PLUG
     echo "⌨️ Removed the macOS keys plugin; the keys are as the keyboard sends them again after the next login."
 fi
 
+# The boot-surviving health check user service, if Pear Up installed it.
+HEALTH_UNIT_PATH="${XDG_CONFIG_HOME:-$HOME/.config}/systemd/user/pear-up-health.service"
+if [[ -f "$HEALTH_UNIT_PATH" ]] && grep -q 'Pear Up' "$HEALTH_UNIT_PATH"; then
+    systemctl --user disable --now pear-up-health.service 2>/dev/null || true
+    rm -f "$HEALTH_UNIT_PATH"
+    systemctl --user daemon-reload 2>/dev/null || true
+    echo "🩺 Removed the Pear Up health check user service."
+fi
+
+# System-wide power drop-ins require root, so uninstall.sh only reports them.
+POWER_DROPINS=()
+for dropin in \
+    /etc/UPower/UPower.conf.d/50-pear-up-critical.conf \
+    /etc/systemd/sleep.conf.d/95-pear-up-sleep.conf \
+    /etc/systemd/logind.conf.d/95-pear-up-lid.conf; do
+    [[ -f "$dropin" ]] && POWER_DROPINS+=("$dropin")
+done
+if [[ ${#POWER_DROPINS[@]} -gt 0 ]]; then
+    echo "🔋 Note: Pear Up power protection drop-ins are still present under /etc:"
+    printf '     %s\n' "${POWER_DROPINS[@]}"
+    echo "   Remove them with: sudo rm -f ${POWER_DROPINS[*]} && sudo systemctl restart upower && sudo systemctl reload systemd-logind"
+fi
+
 # ---------------------------------------------------------------------------
 # Keyboard/system settings written by the preferences window.
 #

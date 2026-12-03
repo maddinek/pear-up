@@ -74,6 +74,20 @@ built-in screen at 60 Hz while the laptop is on battery, as Low Power Mode caps 
 puts back the rate it had when the power is plugged in. It only acts on the built-in screen on its own,
 and a rate changed by hand on battery is left alone. With variable refresh the screen already slows
 right down at rest, so the saving is while something moves: about 1.3 W for a small spinner on framy.
+In the same group, **Critical Battery Protection** and **Closed-Lid Hibernate (2 Hours)** inspect
+UPower, logind and active disk swap vs RAM, and use a strict fixed-template `pkexec` helper
+(`scripts/pear-up-power-helper.sh`, invoked only from Preferences, never from the shell extension) to
+install or remove Pear Up's `/etc` drop-ins for critical hibernation (5% action / 10% warning) and
+Mac-like 2-hour `suspend-then-hibernate` (refusing cleanly unless disk swap is at least 95% of RAM).
+
+**Self-Healing & Health** (General ▸ Self-Healing & Health). Runs unprivileged once shortly after login
+to request updates for out-of-date helper extensions on new GNOME releases (including GNOME 51),
+reconcile Pear Up's user-space shortcuts and Flatpak/native Brave smooth-scroll flags (without ever
+touching touchpad natural scrolling), and warn once per session about unsafe critical battery,
+undersized hibernate swap, or low disk space. Enabling **Auto-Heal Across GNOME Updates** installs a
+user systemd oneshot (`~/.config/systemd/user/pear-up-health.service`) that runs
+`scripts/pear-up-doctor.sh` at graphical login so helper extensions can auto-upgrade on the very first
+boot into a new GNOME major release.
 **Swipe Between Desktops Like macOS**, in Keyboard ▸ Trackpad and off by default, makes the three-finger
 swipes follow the fingers even with Natural Scrolling off, which GNOME otherwise turns round: left brings
 in the desktop on the right, up opens the overview, down goes back. Two-finger scrolling keeps its own

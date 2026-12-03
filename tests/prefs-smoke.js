@@ -2700,7 +2700,8 @@ if (!smokeConfig || smokeConfig !== GLib.get_user_config_dir() ||
     const chromium = `${home}/.var/app/org.chromium.Chromium/config/chromium-flags.conf`;
     const theirs = '--enable-features=VaapiVideoDecoder\n--ozone-platform=wayland\n';
     const flatpakSystem = ['com.brave.Browser', 'org.chromium.Chromium', 'com.google.Chrome']
-        .some(app => GLib.file_test(`/var/lib/flatpak/app/${app}`, GLib.FileTest.IS_DIR));
+        .some(app => GLib.file_test(`/var/lib/flatpak/app/${app}`, GLib.FileTest.IS_DIR)) ||
+        GLib.file_test('/usr/bin/brave-browser', GLib.FileTest.EXISTS);
 
     let [row] = rowsOf();
     let speed;
@@ -2794,9 +2795,26 @@ if (!smokeConfig || smokeConfig !== GLib.get_user_config_dir() ||
     row.active = true;
     expect('a ChatGPT with features of its own', read(chatgpt), own);
 
+    // Native Brave (~/.config/BraveSoftware → ~/.config/brave-flags.conf) is
+    // managed alongside Flatpak Brave and removed cleanly when switched off.
+    const nativeHome = GLib.dir_make_tmp('pear-up-native-brave-XXXXXX');
+    GLib.mkdir_with_parents(`${nativeHome}/.config/BraveSoftware`, 0o755);
+    const nativeBrave = `${nativeHome}/.config/brave-flags.conf`;
+    const nativeGroup = new Adw.PreferencesGroup();
+    windowsKept.push(nativeGroup);
+    const [nativeRow, nativeSpeed] = new Preferences(metadata)._buildBrowserScrollRows(nativeGroup, nativeHome, 1);
+    expect('native Brave switch before', [nativeRow.active, nativeRow.sensitive], [false, true]);
+    nativeRow.active = true;
+    expect('native Brave flags written', read(nativeBrave), `${comment}\n${flag(0.84)}\n`);
+    nativeSpeed.selected = 2;
+    expect('native Brave flags at Slower', read(nativeBrave), `${comment}\n${flag(1.5)}\n`);
+    nativeRow.active = false;
+    expect('native Brave flags removed when switched off', read(nativeBrave), null);
+    GLib.spawn_command_line_sync(`rm -rf ${GLib.shell_quote(nativeHome)}`);
+
     GLib.spawn_command_line_sync(`rm -rf ${GLib.shell_quote(home)}`);
     if (problems.length === problemsBefore)
-        print('  browser scrolling: writes and removes only its own two lines and ChatGPT\'s Exec, leaves files with their own features alone');
+        print('  browser scrolling: writes and removes only its own two lines (Flatpak + native Brave) and ChatGPT\'s Exec, leaves files with their own features alone');
 }
 
 // macOS momentum in Firefox is a block in user.js of each profile, in a home
@@ -3231,6 +3249,81 @@ if (!smokeConfig || smokeConfig !== GLib.get_user_config_dir() ||
     if (problems.length === problemsBefore)
         print('  gesture direction: in Keyboard ▸ Trackpad, off by default, written and followed, ' +
             'natural scrolling untouched');
+}
+
+// On Battery power protection rows & Self-Healing & Health group on the General
+// page, plus helper extension version-mismatch detection ("Update needed for
+// GNOME <N>" + inline Update button calling InstallRemoteExtension).
+{
+    const settings = preferences.getSettings();
+    const general = pages.find(candidate => candidate.title === 'General');
+    const problemsBefore = problems.length;
+    const expect = (label, got, wanted) => {
+        if (got !== wanted)
+            problems.push(`self-heal & power: ${label} is ${got}, expected ${wanted}`);
+    };
+
+    const criticalRow = general && findWidget(general, widget =>
+        widget instanceof Adw.ActionRow && widget.title === 'Critical Battery Protection');
+    const lidRow = general && findWidget(general, widget =>
+        widget instanceof Adw.ActionRow && widget.title === 'Closed-Lid Hibernate (2 Hours)');
+    const healRow = general && findWidget(general, widget =>
+        widget instanceof Adw.SwitchRow && widget.title === 'Self-Healing');
+    const autoHealRow = general && findWidget(general, widget =>
+        widget instanceof Adw.SwitchRow && widget.title === 'Auto-Heal Across GNOME Updates');
+    const statusRow = general && findWidget(general, widget =>
+        widget instanceof Adw.ActionRow && widget.title === 'Health Status');
+    const runBtn = statusRow && findWidget(statusRow, widget =>
+        widget instanceof Gtk.Button && widget.label === 'Run Health Check Now');
+
+    expect('Critical Battery Protection row exists', !!criticalRow, true);
+    expect('Critical Battery Protection group', criticalRow?.get_ancestor(Adw.PreferencesGroup)?.title, 'On Battery');
+    expect('Closed-Lid Hibernate row exists', !!lidRow, true);
+    expect('Closed-Lid Hibernate group', lidRow?.get_ancestor(Adw.PreferencesGroup)?.title, 'On Battery');
+    expect('Self-Healing switch exists', !!healRow, true);
+    expect('Self-Healing group', healRow?.get_ancestor(Adw.PreferencesGroup)?.title, 'Self-Healing &amp; Health');
+    expect('self-heal-enabled default', settings.get_default_value('self-heal-enabled').unpack(), true);
+    expect('Self-Healing switch active by default', healRow?.active, true);
+    if (healRow) {
+        healRow.active = false;
+        expect('self-heal-enabled after switching off', settings.get_boolean('self-heal-enabled'), false);
+        settings.reset('self-heal-enabled');
+        expect('Self-Healing switch after reset', healRow.active, true);
+    }
+    expect('Auto-Heal Across GNOME Updates switch exists', !!autoHealRow, true);
+    expect('Health Status row exists', !!statusRow, true);
+    expect('Run Health Check Now button exists', !!runBtn, true);
+
+    // Out-of-date helper extension shows "Update needed for GNOME <N>" and an
+    // Update button that calls InstallRemoteExtension with its UUID.
+    const outdatedPrefs = new Preferences(metadata);
+    const updatedUuids = [];
+    outdatedPrefs._extensionInstalled = uuid => uuid === 'rounded-window-corners@fxgn';
+    outdatedPrefs._extensionMetadata = uuid => uuid === 'rounded-window-corners@fxgn'
+        ? { uuid, 'shell-version': ['44'] }
+        : null;
+    outdatedPrefs._installRemoteExtension = uuid => {
+        updatedUuids.push(uuid);
+        return Promise.resolve('successful');
+    };
+    const testPage = new Adw.PreferencesPage();
+    windowsKept.push(testPage);
+    outdatedPrefs._buildRoundedCornersGroup(testPage);
+    const major = outdatedPrefs._shellMajorVersion();
+    const expectedTitle = major ? `Update needed for GNOME ${major}` : 'Update needed';
+    const updateRow = findWidget(testPage, widget =>
+        widget instanceof Adw.ActionRow && widget.title === expectedTitle);
+    const updateBtn = updateRow && findWidget(updateRow, widget =>
+        widget instanceof Gtk.Button && widget.label === 'Update');
+    expect('outdated helper shows update row', !!updateRow, true);
+    expect('outdated helper shows Update button', !!updateBtn, true);
+    if (updateBtn) {
+        updateBtn.emit('clicked');
+        expect('Update button calls InstallRemoteExtension with uuid', updatedUuids[0], 'rounded-window-corners@fxgn');
+    }
+
+    if (problems.length === problemsBefore)
+        print('  self-heal & power: battery protection, health group, and outdated helper update row verified');
 }
 
 if (problems.length > 0) {
