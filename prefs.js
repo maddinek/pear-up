@@ -18,6 +18,7 @@ import {
     steamRoots,
     steamState,
 } from './steamButtons.js';
+import { enableSpeakerEqualizer, supportsSpeakerEqualizer } from './speakerEqualizer.js';
 import {
     formatGiB,
     inspectPowerState,
@@ -1939,6 +1940,14 @@ export default class GlobalMenuPreferences extends ExtensionPreferences {
         thumbnailRow.set_subtitle_lines(0);
         shotGroup.add(thumbnailRow);
         settings.bind('screenshot-thumbnail', thumbnailRow, 'active', Gio.SettingsBindFlags.DEFAULT);
+
+        const windowPickerRow = new Adw.SwitchRow({
+            title: 'Screenshot Window Selection',
+            subtitle: 'In the screenshot picker, press Space to switch from area to windows, then click a window to capture it.',
+        });
+        windowPickerRow.set_subtitle_lines(0);
+        shotGroup.add(windowPickerRow);
+        settings.bind('screenshot-window-picker', windowPickerRow, 'active', Gio.SettingsBindFlags.DEFAULT);
 
         const bannerRow = new Adw.SwitchRow({
             title: 'Hide the Screenshot Banner',
@@ -4303,8 +4312,36 @@ export default class GlobalMenuPreferences extends ExtensionPreferences {
         };
     }
 
+    _addSpeakerEqualizerGroup(page) {
+        const group = new Adw.PreferencesGroup({ title: 'Sound' });
+        const row = new Adw.ActionRow({
+            title: 'Framework 13 Speaker EQ',
+            subtitle: 'Set up the speaker preset in Easy Effects 8 and start it at login. Other outputs use an empty preset.',
+        });
+        row.set_subtitle_lines(0);
+        const button = new Gtk.Button({ label: 'Set Up', valign: Gtk.Align.CENTER });
+        row.add_suffix(button);
+        row.set_activatable_widget(button);
+        group.add(row);
+        page.add(group);
+        button.connect('clicked', async () => {
+            button.sensitive = false;
+            try {
+                await enableSpeakerEqualizer();
+                row.subtitle = 'Configured in Easy Effects. Use its Bypass control to compare the sound.';
+            } catch (error) {
+                row.subtitle = error.message;
+            } finally {
+                button.sensitive = true;
+            }
+        });
+    }
+
     _buildGeneralPage(settings, window) {
         const page = new Adw.PreferencesPage({ title: 'General', icon_name: 'preferences-system-symbolic' });
+
+        if (supportsSpeakerEqualizer())
+            this._addSpeakerEqualizerGroup(page);
 
         const mainGroup = new Adw.PreferencesGroup({ title: 'Global Menu' });
         page.add(mainGroup);

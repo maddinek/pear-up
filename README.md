@@ -174,6 +174,9 @@ read Cmd as the Super or Windows key.
 | `Ctrl+Cmd+Q` | Lock the screen |
 | `Ctrl+↑` | Overview, like Mission Control |
 
+**Screenshot Window Selection**, under Keyboard → Screenshots, makes Space switch from area selection
+to windows. Click a window preview to save it, or use Enter to capture the keyboard selection.
+
 Screenshots land in `~/Pictures/Screenshots`, and `Print` keeps working alongside. With Floating
 Thumbnail on (off by default, in the same group), each shot shrinks from where it was taken into a small
 card in the bottom right corner, beside the dock, as on macOS: it stays five seconds, longer while the

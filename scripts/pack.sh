@@ -45,6 +45,8 @@ EXTRA_SOURCES=(
     gestureDirection.js
     overviewSwipeGuard.js
     screenshotThumbnail.js
+    screenshotWindowPicker.js
+    speakerEqualizer.js
     windowAnimations.js
     steamButtons.js
     recentItems.js
