@@ -175,8 +175,9 @@ on every keyboard with arrow keys:
 | Pressed | Apps get | Does |
 | --- | --- | --- |
 | `Option+←` / `Option+→` | `Ctrl+←` / `Ctrl+→` | A word left or right; with `Shift`, select by word |
+| `Option+Backspace` / `Option+Delete` | `Ctrl+Backspace` / `Ctrl+Delete` | Delete a word left or right (under Option+←/→ Moves by Word) |
 | `Ctrl+←` / `Ctrl+→` | `Ctrl+Option+←` / `→` | The desktop beside, through GNOME's own default shortcut |
-| `Cmd+C`, `V`, `X`, `Z`, `A`, `S`, `F`, `T`, `W`, `N` | `Ctrl+` the same key | Copy, paste, cut, undo …; with `Shift` too, so `Cmd+Shift+Z` redoes |
+| `Cmd+C`, `V`, `X`, `Z`, `A`, `S`, `F`, `T`, `W`, `N`, `L`, `R`, `P`, `O`, `K`, `G`, `B`, `I`, `U`, `Y`, `=`, `−`, `0`, `,` | `Ctrl+` the same key | Copy, paste, cut, undo, address bar, reload, print, open, zoom, preferences …; with `Shift` too, so `Cmd+Shift+Z` redoes |
 | Plain `Cmd+C`, `Cmd+V`, with Copy and Paste with Insert on | `Ctrl+Insert`, `Shift+Insert` | Copy and paste, for C/V on the Cmd list |
 
 Everything else reaches the apps as it did: `Option`, `Cmd` or `Ctrl` tapped alone, with any other key
@@ -198,17 +199,17 @@ go first lets go of Insert too, since a bare Insert held would repeat and toggle
 type nothing until let go. A paste while a copy is still held is `Shift+Insert` alone. A real Shift is kept for as long as the user holds it.
 
 Only **Ptyxis** is configured: Pear Up appends `<ctrl>Insert` to its copy-clipboard shortcut and
-`<shift>Insert` to paste-clipboard, keeping whatever shortcuts are there. Ptyxis captures these before
-VTE, whose own `Shift+Insert` pastes PRIMARY rather than the clipboard. Switching this option or app
+`<shift>Insert` to paste-clipboard (with Copy and Paste with Insert on), plus `<ctrl>equal` to
+zoom-in when `=` is on the Cmd list, keeping whatever shortcuts are there. Ptyxis captures these before
+VTE, whose own `Shift+Insert` pastes PRIMARY rather than the clipboard. Switching these options or app
 shortcuts off restores the displaced values, even after reopening preferences; newer changes made
 elsewhere are left alone, and `uninstall.sh` takes out the alternatives Pear Up added. If Ptyxis's schema is absent, the row says so and skips it. Other terminals
 (kitty, GNOME Console and others) are not configured and may paste PRIMARY on `Shift+Insert`.
 
-Things to know: without this option, in a terminal `Cmd+C` becomes `Ctrl+C`, which interrupts rather
-than copies, since nothing that low knows which app is in front; GNOME's own `Super+A`, `S`, `V` and `N`
-give way to the apps' shortcuts; only the left-hand `Option` and `Cmd` count; and the list is of key positions, so on
-a layout that swaps Z and Y it is the key printed Y that undoes. `Option+Backspace` is not translated:
-in a terminal `Alt+Backspace` already deletes a word and `Ctrl+Backspace` would erase one character.
+Things to know: without Copy and Paste with Insert, in a terminal `Cmd+C` becomes `Ctrl+C`, which interrupts rather
+than copies, since nothing that low knows which app is in front; GNOME's own `Super+A`, `S`, `V`, `N`, `L`, `P` and `O`
+give way to the apps' shortcuts (when `L` is on the list, Pear Up adds `Ctrl+Cmd+Q` to GNOME's lock-screen shortcut so locking keeps working, and restores it on switching off); only the left-hand `Option` and `Cmd` count; and the list is of key positions, so on
+a layout that swaps Z and Y it is the key printed Y that undoes. In a terminal, `Option+Backspace` sends `Ctrl+Backspace` (`^H`), which bash/zsh bind to single-character delete by default unless you bind `"\C-h": backward-kill-word` in `~/.inputrc` (or `bindkey '^H' backward-kill-word` in `~/.zshrc`).
 If an [input-remapper](https://github.com/sezanzeb/input-remapper) preset already maps these keys,
 the group says so, since with both the keys would be translated twice. Like the scroll acceleration
 it needs GNOME 50 and takes effect at the next login; switching all three off removes the one file it

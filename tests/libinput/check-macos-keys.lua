@@ -15,11 +15,12 @@ local plugin_path = arg[1] or (here .. "/../../libinput/10-pear-up-macos-keys.lu
 
 local EV_KEY, EV_MSC = 1, 4
 local CODES = {
-    ESC = 1, ["1"] = 2, ["2"] = 3, BACKSPACE = 14, TAB = 15, Q = 16, W = 17, T = 20, Y = 21,
-    A = 30, S = 31, F = 33, L = 38, Z = 44, X = 45, C = 46, V = 47, B = 48, N = 49,
+    ESC = 1, ["1"] = 2, ["2"] = 3, ["0"] = 11, MINUS = 12, EQUAL = 13, BACKSPACE = 14, TAB = 15,
+    Q = 16, W = 17, E = 18, R = 19, T = 20, Y = 21, U = 22, I = 23, O = 24, P = 25,
+    A = 30, S = 31, F = 33, G = 34, K = 37, L = 38, Z = 44, X = 45, C = 46, V = 47, B = 48, N = 49, COMMA = 51,
     LEFTCTRL = 29, LEFTSHIFT = 42, RIGHTSHIFT = 54, LEFTALT = 56, SPACE = 57,
     RIGHTCTRL = 97, RIGHTALT = 100, UP = 103, LEFT = 105, RIGHT = 106, DOWN = 108,
-    INSERT = 110, LEFTMETA = 125, RIGHTMETA = 126,
+    INSERT = 110, DELETE = 111, LEFTMETA = 125, RIGHTMETA = 126,
 }
 local evdev, NAME = { MSC_SCAN = (EV_MSC << 16) | 4 }, {}
 for name, code in pairs(CODES) do
@@ -193,7 +194,7 @@ for _, layout in ipairs({
     local O, C = layout.option, layout.cmd
     local function rig(over)
         local options = { swapped = layout.swapped, words = true, desktops = true,
-            shortcuts = P.keys("C V X Z A S F T W N") }
+            shortcuts = P.keys("C V X Z A S F T W N L R P O K G B I U Y EQUAL MINUS 0 COMMA") }
         for k, v in pairs(over or {}) do
             options[k] = v
         end
@@ -221,8 +222,14 @@ for _, layout in ipairs({
     as_before("Option tapped alone reaches libinput as it is", "OPTION -OPTION")
     as_before("and so does Option with another key, Option+B", "OPTION B -B -OPTION")
     as_before("Cmd tapped alone, which opens the overview", "CMD -CMD")
-    as_before("Cmd+Space, Cmd+Tab, Cmd+L and Cmd+1", "CMD SPACE -SPACE TAB -TAB L -L 1 -1 -CMD")
+    as_before("Cmd+Space, Cmd+Tab, Cmd+E and Cmd+1", "CMD SPACE -SPACE TAB -TAB E -E 1 -1 -CMD")
     as_before("Cmd+Q, which Pear Up's own shortcut quits apps with", "CMD Q -Q -CMD")
+    as_before("Ctrl+Backspace and Ctrl+Delete are not turned into desktop shortcuts",
+        "LEFTCTRL BACKSPACE -BACKSPACE DELETE -DELETE -LEFTCTRL")
+    as_before("Ctrl+Option+Delete (GNOME logout) passes through untouched",
+        "LEFTCTRL OPTION DELETE -DELETE -OPTION -LEFTCTRL")
+    as_before("Cmd+Option+Equal and Cmd+Option+Minus (magnifier) pass through untouched",
+        "CMD OPTION EQUAL -EQUAL MINUS -MINUS -OPTION -CMD")
     as_before("Ctrl+Shift+←, which Linux apps take as select by word", "LEFTCTRL LEFTSHIFT LEFT -LEFT -LEFTSHIFT -LEFTCTRL")
     as_before("Ctrl+C, Ctrl+A", "LEFTCTRL C -C A -A -LEFTCTRL")
     as_before("Option+↑ and Ctrl+↓", "OPTION UP -UP -OPTION LEFTCTRL DOWN -DOWN -LEFTCTRL")
@@ -237,6 +244,27 @@ for _, layout in ipairs({
         rig(), "OPTION LEFT -LEFT -OPTION",
         "OPTION-down LEFTCTRL-down OPTION-up LEFT-down LEFT-up LEFTCTRL-up",
         function(seen) return seen.LEFT == "LEFTCTRL" end)
+    expect("Option+Backspace is Ctrl+Backspace: delete word left",
+        rig(), "OPTION BACKSPACE -BACKSPACE -OPTION",
+        "OPTION-down LEFTCTRL-down OPTION-up BACKSPACE-down BACKSPACE-up LEFTCTRL-up",
+        function(seen) return seen.BACKSPACE == "LEFTCTRL" end)
+    expect("Option+Delete is Ctrl+Delete: delete word right",
+        rig(), "OPTION DELETE -DELETE -OPTION",
+        "OPTION-down LEFTCTRL-down OPTION-up DELETE-down DELETE-up LEFTCTRL-up",
+        function(seen) return seen.DELETE == "LEFTCTRL" end)
+    expect("Option+Backspace held and Option released first falls back to plain Backspace",
+        rig(), "OPTION BACKSPACE -OPTION +BACKSPACE -BACKSPACE",
+        "OPTION-down LEFTCTRL-down OPTION-up BACKSPACE-down LEFTCTRL-up BACKSPACE-repeat BACKSPACE-up")
+    expect("expanded Cmd shortcuts (L, P, O, EQUAL, MINUS, 0, COMMA) act as Ctrl",
+        rig(), "CMD L -L P -P O -O EQUAL -EQUAL MINUS -MINUS 0 -0 COMMA -COMMA -CMD",
+        "CMD-down LEFTCTRL-down CMD-up L-down L-up LEFTCTRL-up " ..
+        "LEFTCTRL-down P-down P-up LEFTCTRL-up " ..
+        "LEFTCTRL-down O-down O-up LEFTCTRL-up " ..
+        "LEFTCTRL-down EQUAL-down EQUAL-up LEFTCTRL-up " ..
+        "LEFTCTRL-down MINUS-down MINUS-up LEFTCTRL-up " ..
+        "LEFTCTRL-down 0-down 0-up LEFTCTRL-up " ..
+        "LEFTCTRL-down COMMA-down COMMA-up LEFTCTRL-up",
+        function(seen) return seen.L == "LEFTCTRL" and seen.EQUAL == "LEFTCTRL" and seen.COMMA == "LEFTCTRL" end)
     expect("Option+Shift+→ is Ctrl+Shift+→, select by word",
         rig(), "OPTION LEFTSHIFT RIGHT -RIGHT -LEFTSHIFT -OPTION",
         "OPTION-down LEFTSHIFT-down LEFTCTRL-down OPTION-up RIGHT-down RIGHT-up LEFTCTRL-up LEFTSHIFT-up",
@@ -363,8 +391,8 @@ for _, layout in ipairs({
         rig({ insert_copy = true }), "CMD V RIGHTSHIFT -CMD -V -RIGHTSHIFT",
         "CMD-down LEFTSHIFT-down CMD-up INSERT-down RIGHTSHIFT-down INSERT-up LEFTSHIFT-up RIGHTSHIFT-up")
     expect("another key ends the paste, Insert with it",
-        rig({ insert_copy = true }), "CMD V B -B +V -V -CMD",
-        "CMD-down LEFTSHIFT-down CMD-up INSERT-down INSERT-up CMD-down LEFTSHIFT-up B-down B-up CMD-up")
+        rig({ insert_copy = true }), "CMD V E -E +V -V -CMD",
+        "CMD-down LEFTSHIFT-down CMD-up INSERT-down INSERT-up CMD-down LEFTSHIFT-up E-down E-up CMD-up")
     expect("a paste while the copy is held ends the copy: Shift+Insert alone",
         rig({ insert_copy = true }), "CMD C V -C +V -V -CMD",
         "CMD-down LEFTCTRL-down CMD-up INSERT-down INSERT-up LEFTSHIFT-down LEFTCTRL-up INSERT-down " ..
@@ -388,7 +416,7 @@ for _, layout in ipairs({
     as_before("with word jumps off, Option+← is Option+←", "OPTION LEFT -LEFT -OPTION", { words = false })
     as_before("with desktops off, Ctrl+← is Ctrl+←", "LEFTCTRL LEFT -LEFT -LEFTCTRL", { desktops = false })
     as_before("with shortcuts off, Cmd+C is Cmd+C", "CMD C -C -CMD", { shortcuts = {} })
-    as_before("a key not on the list, Cmd+B", "CMD B -B -CMD")
+    as_before("a key not on the list, Cmd+E", "CMD E -E -CMD")
     expect("a list of one, \"V\", has Cmd+V and not Cmd+C",
         rig({ shortcuts = P.keys("V") }), "CMD C -C V -V -CMD",
         "CMD-down C-down C-up LEFTCTRL-down CMD-up V-down V-up LEFTCTRL-up")
@@ -403,9 +431,9 @@ do
     local seed = tonumber(os.getenv("PEAR_UP_SEED") or "") or 20261011
     math.randomseed(seed)
     local pool = { "LEFTCTRL", "RIGHTCTRL", "LEFTSHIFT", "LEFTALT", "LEFTMETA", "RIGHTALT",
-        "LEFT", "RIGHT", "C", "Z", "B", "Q", "SPACE" }
-    local plain = { B = true, Q = true, SPACE = true }
-    local translatable = { LEFT = true, RIGHT = true, C = true, Z = true }
+        "LEFT", "RIGHT", "BACKSPACE", "DELETE", "C", "Z", "E", "Q", "SPACE" }
+    local plain = { E = true, Q = true, SPACE = true }
+    local translatable = { LEFT = true, RIGHT = true, BACKSPACE = true, DELETE = true, C = true, Z = true }
     local runs, events, problem = 3000, 0, nil
     for run = 1, runs do
         local r = new_rig({ swapped = run % 2 == 0, words = true, desktops = true, shortcuts = P.keys("C Z") })
@@ -582,8 +610,9 @@ local function device(props, codes, name)
 end
 
 local FULL = { "LEFTCTRL", "RIGHTCTRL", "LEFTSHIFT", "RIGHTSHIFT", "LEFTALT", "RIGHTALT", "LEFTMETA",
-    "RIGHTMETA", "LEFT", "RIGHT", "UP", "DOWN", "C", "V", "X", "Z", "A", "S", "F", "T", "W", "N", "Q", "B",
-    "TAB", "SPACE", "L", "1", "INSERT" }
+    "RIGHTMETA", "LEFT", "RIGHT", "UP", "DOWN", "BACKSPACE", "DELETE", "C", "V", "X", "Z", "A", "S", "F", "T",
+    "W", "N", "L", "R", "P", "O", "K", "G", "B", "I", "U", "Y", "EQUAL", "MINUS", "0", "COMMA", "Q", "E",
+    "TAB", "SPACE", "1", "INSERT" }
 
 local function feed(d, keys)
     local list = {}

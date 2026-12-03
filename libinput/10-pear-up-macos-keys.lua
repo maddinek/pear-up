@@ -12,9 +12,11 @@
 --   pressed          libinput is told       which does
 --   Option+←/→       Ctrl+←/→               a word left or right; with Shift,
 --                                           select by word
+--   Option+Bksp/Del  Ctrl+Bksp/Del          delete a word left or right
 --   Ctrl+←/→         Ctrl+Option+←/→        the desktop beside, through
 --                                           GNOME's own shortcut for it
---   Cmd+C, V, X …    Ctrl+C, V, X …         copy, paste, cut …; with Shift
+--   Cmd+C, V, X …    Ctrl+C, V, X …         copy, paste, cut, address bar,
+--                                           zoom, preferences …; with Shift
 --                                           too, so Cmd+Shift+Z redoes
 --   Cmd+C           Ctrl+Insert            copy, with INSERT_COPY on
 --   Cmd+V           Shift+Insert           paste, with INSERT_COPY on
@@ -97,7 +99,7 @@ local WORDS = true
 local DESKTOPS = true
 local SHORTCUTS = true
 local INSERT_COPY = false
-local SHORTCUT_KEYS = "C V X Z A S F T W N"
+local SHORTCUT_KEYS = "C V X Z A S F T W N L R P O K G B I U Y EQUAL MINUS 0 COMMA"
 
 local EV_KEY = 1
 local KEY_LEFTCTRL = evdev.KEY_LEFTCTRL
@@ -110,11 +112,14 @@ local KEY_LEFTMETA = evdev.KEY_LEFTMETA
 local KEY_RIGHTMETA = evdev.KEY_RIGHTMETA
 local KEY_LEFT = evdev.KEY_LEFT
 local KEY_RIGHT = evdev.KEY_RIGHT
+local KEY_BACKSPACE = evdev.KEY_BACKSPACE
+local KEY_DELETE = evdev.KEY_DELETE
 local KEY_INSERT = evdev.KEY_INSERT
 local KEY_C = evdev.KEY_C
 local KEY_V = evdev.KEY_V
 
 local ARROWS = { [KEY_LEFT] = true, [KEY_RIGHT] = true }
+local WORD_KEYS = { [KEY_LEFT] = true, [KEY_RIGHT] = true, [KEY_BACKSPACE] = true, [KEY_DELETE] = true }
 local SHIFTS = { [KEY_LEFTSHIFT] = true, [KEY_RIGHTSHIFT] = true }
 local CTRLS = { KEY_LEFTCTRL, KEY_RIGHTCTRL }
 local ALTS_AND_SUPERS = { KEY_LEFTALT, KEY_RIGHTALT, KEY_LEFTMETA, KEY_RIGHTMETA }
@@ -185,15 +190,14 @@ end
 -- What a key going down now becomes, or nil for itself.
 local function translation(kb, usage)
     local ctrl = any_down(kb, CTRLS)
-    if ARROWS[usage] then
-        if kb.words and kb.down[kb.option] and not ctrl and not any_down(kb, ALTS_AND_SUPERS, kb.option) then
-            return "word"
-        end
-        if kb.desktops and ctrl and not kb.down[KEY_LEFTSHIFT] and not kb.down[KEY_RIGHTSHIFT]
-            and not any_down(kb, ALTS_AND_SUPERS) then
-            return "desktop"
-        end
-    elseif kb.shortcuts[usage] then
+    if WORD_KEYS[usage] and kb.words and kb.down[kb.option] and not ctrl and not any_down(kb, ALTS_AND_SUPERS, kb.option) then
+        return "word"
+    end
+    if ARROWS[usage] and kb.desktops and ctrl and not kb.down[KEY_LEFTSHIFT] and not kb.down[KEY_RIGHTSHIFT]
+        and not any_down(kb, ALTS_AND_SUPERS) then
+        return "desktop"
+    end
+    if kb.shortcuts[usage] then
         if kb.down[kb.cmd] and not ctrl and not any_down(kb, ALTS_AND_SUPERS, kb.cmd) then
             if kb.insert_copy and usage == KEY_V and not kb.down[KEY_LEFTSHIFT] and not kb.down[KEY_RIGHTSHIFT] then
                 return "paste"

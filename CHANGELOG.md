@@ -14,6 +14,16 @@ it back when they are switched off.
 
 ### Added
 
+- **Broader macOS app shortcuts and word deletion** (Keyboard ▸ Inside Apps).
+  Option+←/→ Moves by Word now also translates Option+Backspace and
+  Option+Delete into Ctrl+Backspace and Ctrl+Delete (without touching
+  Ctrl+Backspace/Delete or Ctrl+Alt+Delete). The default Cmd shortcut list
+  adds L, R, P, O, K, G, B, I, U, Y, `=`, `−`, `0` and `,` alongside
+  C, V, X, Z, A, S, F, T, W and N. While Cmd+L is translated, Pear Up adds
+  Ctrl+Cmd+Q to GNOME's lock-screen shortcut (and restores it when switched
+  off); while `=` is translated, Ptyxis gets `<ctrl>equal` alongside its
+  zoom-in shortcut (removed on switch-off and `uninstall.sh`).
+
 - **Copy and Paste with Insert** (Keyboard ▸ Inside Apps, off by default).
   Plain Cmd+C/V can send Ctrl+Insert and Shift+Insert, the classic copy/paste
   keys, while Cmd+X and Cmd+Shift+C/V keep their usual translation. Ptyxis

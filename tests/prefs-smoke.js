@@ -2661,9 +2661,10 @@ if (!smokeConfig || smokeConfig !== GLib.get_user_config_dir() ||
         expect('Insert stays off without shortcuts', rows.insert.active, false);
         expect('the status row with nothing to say', rows.status.visible, false);
         expect('the input-remapper row with no presets', rows.remapper.visible, false);
-        if (!/Cmd\+C, V, X, Z, A, S, F, T, W and N/.test(rows.shortcuts.subtitle ?? '') ||
-            !/terminal/.test(rows.shortcuts.subtitle ?? ''))
-            problems.push(`macOS keys: the shortcut row does not list the keys or warn of terminals (${rows.shortcuts.subtitle})`);
+        if (!/Cmd\+C, V, X, Z, A, S, F, T, W, N, L, R, P, O, K, G, B, I, U, Y, =, −, 0 and ,/.test(rows.shortcuts.subtitle ?? '') ||
+            !/terminal/.test(rows.shortcuts.subtitle ?? '') ||
+            !/Ctrl\+Cmd\+Q/.test(rows.shortcuts.subtitle ?? ''))
+            problems.push(`macOS keys: the shortcut row does not list the keys, warn of terminals or note lock screen (${rows.shortcuts.subtitle})`);
 
         rows.words.active = true;
         expect('the plugin after switching on word jumps', read(target), plugin({ WORDS: true }));
@@ -2812,7 +2813,11 @@ if (!smokeConfig || smokeConfig !== GLib.get_user_config_dir() ||
         // object has to recover the saved note as a reopened window does.
         reset();
         const ptyxisSchema = 'org.gnome.Ptyxis.Shortcuts';
-        const defaults = { 'copy-clipboard': '<ctrl><shift>c', 'paste-clipboard': '<ctrl><shift>v' };
+        const defaults = {
+            'copy-clipboard': '<ctrl><shift>c',
+            'paste-clipboard': '<ctrl><shift>v',
+            'zoom-in': '<ctrl>plus',
+        };
         const user = new Map();
         let locked = false;
         const ptyxis = {
@@ -2834,23 +2839,39 @@ if (!smokeConfig || smokeConfig !== GLib.get_user_config_dir() ||
         const notes = () => Object.fromEntries(Object.entries(
             JSON.parse(preferences.getSettings().get_string('displaced-settings')))
             .filter(([id]) => id.startsWith(ptyxisSchema + ':')));
+        const mediaKeys = new Gio.Settings({ schema_id: 'org.gnome.settings-daemon.plugins.media-keys' });
+        mediaKeys.reset('screensaver');
         let terminal = prefsForPtyxis();
         rows = groupOf(terminal);
         rows.shortcuts.active = true;
+        expect('Ptyxis zoom-in gains <ctrl>equal with shortcuts on', value('zoom-in'), '<ctrl>plus|<ctrl>equal');
+        expect('screensaver gains <Super><Control>q when Cmd+L is translated',
+            mediaKeys.get_strv('screensaver').includes('<Super><Control>q'), true);
         rows.insert.active = true;
         expect('Ptyxis copy alternatives', value('copy-clipboard'), '<ctrl><shift>c|<ctrl>Insert');
         expect('Ptyxis paste alternatives', value('paste-clipboard'), '<ctrl><shift>v|<shift>Insert');
         for (const key of Object.keys(defaults))
             expect('GTK parses the Ptyxis alternatives for ' + key, !!Gtk.ShortcutTrigger.parse_string(value(key)), true);
         expect('Ptyxis defaults are recorded as defaults', notes(),
-            { [ptyxisSchema + ':copy-clipboard']: null, [ptyxisSchema + ':paste-clipboard']: null });
+            {
+                [ptyxisSchema + ':zoom-in']: null,
+                [ptyxisSchema + ':copy-clipboard']: null,
+                [ptyxisSchema + ':paste-clipboard']: null,
+            });
         terminal = prefsForPtyxis();
         rows = groupOf(terminal);
         expect('reopening does not append twice', value('paste-clipboard'), '<ctrl><shift>v|<shift>Insert');
         rows.insert.active = false;
         expect('Ptyxis copy returns to its default', ptyxis.get_user_value('copy-clipboard'), null);
         expect('Ptyxis paste returns to its default', ptyxis.get_user_value('paste-clipboard'), null);
-        expect('restoring Ptyxis clears its notes', notes(), {});
+        expect('Ptyxis zoom-in stays while shortcuts stay on', value('zoom-in'), '<ctrl>plus|<ctrl>equal');
+        expect('restoring Insert clears copy/paste notes while keeping zoom-in note', notes(),
+            { [ptyxisSchema + ':zoom-in']: null });
+        rows.shortcuts.active = false;
+        expect('shortcuts off restores Ptyxis zoom-in', ptyxis.get_user_value('zoom-in'), null);
+        expect('shortcuts off restores screensaver to default', mediaKeys.get_user_value('screensaver'), null);
+        expect('shortcuts off clears all Ptyxis notes', notes(), {});
+        rows.shortcuts.active = true;
 
         ptyxis.set_string('copy-clipboard', '<alt>c|<ctrl><shift>c');
         ptyxis.set_string('paste-clipboard', '<alt>v');
@@ -2871,23 +2892,47 @@ if (!smokeConfig || smokeConfig !== GLib.get_user_config_dir() ||
 
         // Existing alternatives, including another spelling of Ctrl, belong
         // to the user and survive switching off without a displaced note.
+        rows.shortcuts.active = false;
         ptyxis.set_string('copy-clipboard', '<Control>Insert|<alt>c');
         ptyxis.set_string('paste-clipboard', '<shift>Insert');
+        ptyxis.set_string('zoom-in', '<ctrl>plus|<Control>equal');
+        rows.shortcuts.active = true;
         rows.insert.active = true;
         expect('equivalent copy is not duplicated', value('copy-clipboard'), '<Control>Insert|<alt>c');
         expect('existing paste is not duplicated', value('paste-clipboard'), '<shift>Insert');
+        expect('equivalent zoom-in is not duplicated', value('zoom-in'), '<ctrl>plus|<Control>equal');
         expect('existing alternatives need no note', notes(), {});
         rows.insert.active = false;
         expect('the existing Insert paste survives off', value('paste-clipboard'), '<shift>Insert');
+        rows.shortcuts.active = false;
+        expect('the existing zoom-in equal survives off', value('zoom-in'), '<ctrl>plus|<Control>equal');
+        rows.shortcuts.active = true;
 
         user.clear();
+        rows.shortcuts.active = false;
+        rows.shortcuts.active = true;
         rows.insert.active = true;
         ptyxis.set_string('paste-clipboard', '<alt>p');
         rows.insert.active = false;
         expect('a newer choice outside Pear Up is kept', value('paste-clipboard'), '<alt>p');
+        rows.shortcuts.active = false;
         expect('its old note is cleared', notes(), {});
+        rows.shortcuts.active = true;
+
+        // Pre-existing Ctrl+Cmd+Q in screensaver belongs to the user and is kept.
+        rows.shortcuts.active = false;
+        mediaKeys.set_strv('screensaver', ['<Super>l', '<Control><Super>q']);
+        rows.shortcuts.active = true;
+        expect('pre-existing lock shortcut is not duplicated', mediaKeys.get_strv('screensaver'),
+            ['<Super>l', '<Control><Super>q']);
+        rows.shortcuts.active = false;
+        expect('pre-existing lock shortcut survives switching off', mediaKeys.get_strv('screensaver'),
+            ['<Super>l', '<Control><Super>q']);
+        mediaKeys.reset('screensaver');
+        rows.shortcuts.active = true;
 
         user.clear();
+        rows.shortcuts.active = false;
         terminal = prefsForPtyxis();
         const onlyCopy = { SHORTCUTS: true, INSERT_COPY: true, SHORTCUT_KEYS: 'C' };
         expect('only C on the list can be configured', terminal._syncPtyxisInsertShortcuts(onlyCopy), null);

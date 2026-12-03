@@ -342,8 +342,19 @@ const PTYXIS_INSERT_SHORTCUTS = [
     ['copy-clipboard', 'C', '<ctrl>Insert'],
     ['paste-clipboard', 'V', '<shift>Insert'],
 ];
+// Unshifted Cmd+= sends Ctrl+=; Ptyxis's default zoom-in only binds Ctrl++.
+const PTYXIS_APP_SHORTCUTS = [
+    ['zoom-in', 'EQUAL', '<ctrl>equal'],
+];
+// When Cmd+L is translated to Ctrl+L for apps, GNOME's Super+L lock shortcut
+// stops firing, so we ensure macOS's Ctrl+Cmd+Q is bound alongside it.
+const MEDIA_KEYS_SCHEMA = 'org.gnome.settings-daemon.plugins.media-keys';
+const LOCK_SCREEN_KEY = 'screensaver';
+const LOCK_SCREEN_ACCEL = '<Super><Control>q';
+// Readable glyphs for punctuation tokens in SHORTCUT_KEYS.
+const SHORTCUT_KEY_LABELS = { EQUAL: '=', MINUS: '−', COMMA: ',' };
 // GNOME's own Super+letter shortcuts, which give way to Cmd+letter in apps.
-const GNOME_SUPER_LETTERS = ['A', 'S', 'V', 'N'];
+const GNOME_SUPER_LETTERS = ['A', 'S', 'V', 'N', 'L', 'P', 'O'];
 // What the desktop switch is turned into, which only helps while GNOME binds it.
 const DESKTOP_SWITCH_BINDINGS = [
     ['switch-to-workspace-left', 'Left'],
@@ -358,11 +369,11 @@ const DESKTOP_SWITCH_BINDINGS = [
 const INPUT_REMAPPER_PRESETS = ['input-remapper-2', 'presets'];
 const EV_KEY_CODES = {
     LEFTCTRL: 29, RIGHTCTRL: 97, LEFTALT: 56, RIGHTALT: 100, LEFTMETA: 125, RIGHTMETA: 126,
-    LEFT: 105, RIGHT: 106,
-    1: 2, 2: 3, 3: 4, 4: 5, 5: 6, 6: 7, 7: 8, 8: 9, 9: 10, 0: 11,
+    LEFT: 105, RIGHT: 106, BACKSPACE: 14, DELETE: 111,
+    1: 2, 2: 3, 3: 4, 4: 5, 5: 6, 6: 7, 7: 8, 8: 9, 9: 10, 0: 11, MINUS: 12, EQUAL: 13,
     Q: 16, W: 17, E: 18, R: 19, T: 20, Y: 21, U: 22, I: 23, O: 24, P: 25,
     A: 30, S: 31, D: 32, F: 33, G: 34, H: 35, J: 36, K: 37, L: 38,
-    Z: 44, X: 45, C: 46, V: 47, B: 48, N: 49, M: 50,
+    Z: 44, X: 45, C: 46, V: 47, B: 48, N: 49, M: 50, COMMA: 51,
 };
 
 // A Magic Keyboard reports Cmd as Super, so binding the Super combinations
@@ -2548,7 +2559,7 @@ export default class GlobalMenuPreferences extends ExtensionPreferences {
             if (state.installed && state.values.SWAPPED !== swapped())
                 problem = this._setKeysPlugin({ ...state.values, SWAPPED: swapped() });
             else if (!state.foreign)
-                problem = this._syncPtyxisInsertShortcuts(state.values);
+                problem = this._syncAppKeySideEffects(state.values);
             refresh();
         };
         const watched = input.connect('changed::xkb-options', realign);
@@ -2576,8 +2587,9 @@ export default class GlobalMenuPreferences extends ExtensionPreferences {
                 ' Other terminals may paste PRIMARY with Shift+Insert.';
         }
         if (line === 'WORDS') {
-            return 'With Shift it selects by word, as on a Mac. Apps are sent Ctrl+←/→, which is how ' +
-                'Linux apps move by word.';
+            return 'With Shift it selects by word, as on a Mac. Also translates Option+Backspace and ' +
+                'Option+Delete to Ctrl+Backspace/Delete to delete by word. Apps are sent Ctrl+←/→ and ' +
+                'Ctrl+Backspace/Delete (in a terminal, bind ^H in readline/zsh if you want Ctrl+Backspace to delete a word).';
         }
         if (line === 'DESKTOPS') {
             const text = 'To the desktop beside, through GNOME’s own Ctrl+Option+←/→. Ctrl+Shift+←/→ is ' +
@@ -2589,16 +2601,20 @@ export default class GlobalMenuPreferences extends ExtensionPreferences {
         const keys = values.SHORTCUT_KEYS.split(/\s+/).filter(Boolean).map(key => key.toUpperCase());
         if (keys.length === 0)
             return 'The copy installed lists no keys for Cmd to turn into Ctrl.';
-        const list = keys.length === 1 ? keys[0] : `${keys.slice(0, -1).join(', ')} and ${keys.at(-1)}`;
+        const labels = keys.map(key => SHORTCUT_KEY_LABELS[key] ?? key);
+        const list = labels.length === 1 ? labels[0] : `${labels.slice(0, -1).join(', ')} and ${labels.at(-1)}`;
         const gnome = GNOME_SUPER_LETTERS.filter(key => keys.includes(key));
         const giveWay = gnome.length === 0 ? ''
             : ` GNOME’s own Cmd+${gnome.length === 1 ? gnome[0]
                 : `${gnome.slice(0, -1).join(', ')} and ${gnome.at(-1)}`} ${gnome.length === 1 ? 'gives' : 'give'} way.`;
+        const lock = keys.includes('L')
+            ? ' Ctrl+Cmd+Q is added to lock the screen while Cmd+L is translated.'
+            : '';
         const copy = values.INSERT_COPY
             ? ' Plain C/V on the list use Insert for copy/paste where the keyboard supports it.'
             : ' In a terminal Cmd+C becomes Ctrl+C, which interrupts rather than copies; ' +
                 'Copy and Paste with Insert offers another way.';
-        return `Cmd+${list} act as Ctrl with the same key, also with Shift.${copy}${giveWay}`;
+        return `Cmd+${list} act as Ctrl with the same key, also with Shift.${copy}${giveWay}${lock}`;
     }
 
     // Whether GNOME binds Ctrl+Option+← and →, which is what Ctrl+←/→ is
@@ -2709,24 +2725,33 @@ export default class GlobalMenuPreferences extends ExtensionPreferences {
             if (remove) {
                 if (state.installed)
                     file.delete(null);
-                return this._syncPtyxisInsertShortcuts(null);
+                return this._syncAppKeySideEffects(null);
             }
             const text = this._keysPluginText(values);
             const dir = GLib.path_get_dirname(path);
             if (GLib.mkdir_with_parents(dir, 0o755) !== 0)
                 throw new Error(`${this._tildePath(dir)} cannot be created`);
             file.replace_contents(new TextEncoder().encode(text), null, false, Gio.FileCreateFlags.NONE, null);
-            return this._syncPtyxisInsertShortcuts(values);
+            return this._syncAppKeySideEffects(values);
         } catch (e) {
             return `Could not ${remove ? 'remove' : 'write'} ${this._tildePath(path)}: ${e.message}`;
         }
     }
 
+    _syncAppKeySideEffects(values) {
+        const errors = [
+            this._syncPtyxisInsertShortcuts(values),
+            this._syncLockScreenShortcut(values),
+        ].filter(Boolean);
+        return errors.length > 0 ? errors.join(' ') : null;
+    }
+
     // The plugin cannot see the app in front, and VTE's Shift+Insert is not
-    // clipboard paste. Ptyxis can capture it first. Keep its whole old string,
-    // including a default (null), in the same store as the appearance switches.
-    // An alternative already there belongs to the user and needs no note.
-    // On reopening, a note is never replaced by the string we wrote ourselves.
+    // clipboard paste. Ptyxis can capture it first, and zoom-in needs
+    // <ctrl>equal for unshifted Cmd+=. Keep its whole old string, including a
+    // default (null), in the same store as the appearance switches. An
+    // alternative already there belongs to the user and needs no note. On
+    // reopening, a note is never replaced by the string we wrote ourselves.
     _syncPtyxisInsertShortcuts(values) {
         const settings = this._settingsForSchema(PTYXIS_SHORTCUTS_SCHEMA);
         if (!settings)
@@ -2742,13 +2767,17 @@ export default class GlobalMenuPreferences extends ExtensionPreferences {
             });
             return has ? text : text ? `${text}|${alternative}` : alternative;
         };
+        const entries = [
+            ...PTYXIS_INSERT_SHORTCUTS.map(([key, letter, alternative]) => [key, letter, alternative, true]),
+            ...PTYXIS_APP_SHORTCUTS.map(([key, letter, alternative]) => [key, letter, alternative, false]),
+        ];
         try {
-            for (const [key, letter, alternative] of PTYXIS_INSERT_SHORTCUTS) {
+            for (const [key, letter, alternative, needsInsert] of entries) {
                 if (!this._schemaHasKey(settings, key))
                     continue;
                 const id = `${PTYXIS_SHORTCUTS_SCHEMA}:${key}`;
                 const current = settings.get_string(key);
-                const on = values?.SHORTCUTS && values.INSERT_COPY && keys.includes(letter);
+                const on = values?.SHORTCUTS && (!needsInsert || values.INSERT_COPY) && keys.includes(letter);
                 if (on) {
                     const next = append(current, alternative);
                     if (next === current)
@@ -2782,10 +2811,66 @@ export default class GlobalMenuPreferences extends ExtensionPreferences {
             }
             return null;
         } catch (e) {
-            return `Could not configure Ptyxis clipboard shortcuts: ${e.message}`;
+            return `Could not configure Ptyxis shortcuts: ${e.message}`;
         } finally {
             if (changed)
                 this._saveDisplacedMap(DISPLACED_SETTINGS);
+        }
+    }
+
+    // Translating Cmd+L to Ctrl+L eclipses GNOME's Super+L lock shortcut, so
+    // ensure macOS's Ctrl+Cmd+Q is added to screensaver while Cmd+L is active,
+    // and put the old list back when switched off (only if we added it).
+    _syncLockScreenShortcut(values) {
+        const settings = this._settingsForSchema(MEDIA_KEYS_SCHEMA);
+        if (!settings || !this._schemaHasKey(settings, LOCK_SCREEN_KEY))
+            return null;
+        const displaced = this._getDisplacedMap(DISPLACED_KEYBINDINGS);
+        const id = `${MEDIA_KEYS_SCHEMA}:${LOCK_SCREEN_KEY}`;
+        const keys = (values?.SHORTCUT_KEYS ?? '').toUpperCase().split(/\s+/);
+        const on = Boolean(values?.SHORTCUTS && keys.includes('L'));
+        const [ok, lockKey, lockMods] = Gtk.accelerator_parse(LOCK_SCREEN_ACCEL);
+        const hasLock = list => list.some(accel => {
+            const [valid, key, mods] = Gtk.accelerator_parse(accel.trim());
+            return ok && valid && key === lockKey && mods === lockMods;
+        });
+        let changed = false;
+        try {
+            const current = settings.get_strv(LOCK_SCREEN_KEY);
+            if (on) {
+                if (hasLock(current))
+                    return null;
+                if (!settings.is_writable(LOCK_SCREEN_KEY))
+                    throw new Error(`${LOCK_SCREEN_KEY} is locked`);
+                if (!displaced.has(id)) {
+                    displaced.set(id, settings.get_user_value(LOCK_SCREEN_KEY));
+                    this._saveDisplacedMap(DISPLACED_KEYBINDINGS);
+                }
+                if (!settings.set_strv(LOCK_SCREEN_KEY, [...current, LOCK_SCREEN_ACCEL]))
+                    throw new Error(`${LOCK_SCREEN_KEY} could not be written`);
+            } else if (displaced.has(id)) {
+                const before = displaced.get(id);
+                const original = (before ?? settings.get_default_value(LOCK_SCREEN_KEY)).deep_unpack();
+                const expected = [...original, LOCK_SCREEN_ACCEL];
+                if (current.length === expected.length && current.every((item, i) => item === expected[i])) {
+                    if (!settings.is_writable(LOCK_SCREEN_KEY))
+                        throw new Error(`${LOCK_SCREEN_KEY} is locked`);
+                    if (before) {
+                        if (!settings.set_value(LOCK_SCREEN_KEY, before))
+                            throw new Error(`${LOCK_SCREEN_KEY} could not be restored`);
+                    } else {
+                        settings.reset(LOCK_SCREEN_KEY);
+                    }
+                }
+                displaced.delete(id);
+                changed = true;
+            }
+            return null;
+        } catch (e) {
+            return `Could not configure lock screen shortcut: ${e.message}`;
+        } finally {
+            if (changed)
+                this._saveDisplacedMap(DISPLACED_KEYBINDINGS);
         }
     }
 
