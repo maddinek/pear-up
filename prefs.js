@@ -149,6 +149,7 @@ const MAGIC_LAMP_URL = 'https://extensions.gnome.org/extension/3740/compiz-alike
 const BLUR_MY_SHELL_UUID = 'blur-my-shell@aunetx';
 const BLUR_DOCK_SCHEMA = 'org.gnome.shell.extensions.blur-my-shell.dash-to-dock';
 const BLUR_PANEL_SCHEMA = 'org.gnome.shell.extensions.blur-my-shell.panel';
+const BLUR_POPUP_SCHEMA = 'org.gnome.shell.extensions.blur-my-shell.popup';
 const BLUR_MY_SHELL_URL = 'https://extensions.gnome.org/extension/3193/blur-my-shell/';
 
 // What the Dock component calls its three looks, as `style-dash-to-dock`:
@@ -510,6 +511,7 @@ const EXTENSION_SCHEMA_OWNERS = {
     [ROUNDED_CORNERS_SCHEMA]: ROUNDED_CORNERS_UUID,
     [BLUR_DOCK_SCHEMA]: BLUR_MY_SHELL_UUID,
     [BLUR_PANEL_SCHEMA]: BLUR_MY_SHELL_UUID,
+    [BLUR_POPUP_SCHEMA]: BLUR_MY_SHELL_UUID,
 };
 
 const BUTTON_LAYOUT_LEFT = 'close,minimize,maximize:appmenu';
@@ -4435,21 +4437,27 @@ export default class GlobalMenuPreferences extends ExtensionPreferences {
 
         if (this._extensionInstalled(BLUR_MY_SHELL_UUID)) {
             const panelBlur = this._settingsForSchema(BLUR_PANEL_SCHEMA);
+            const popupBlur = this._settingsForSchema(BLUR_POPUP_SCHEMA);
             if (this._schemaHasKey(panelBlur, 'blur') &&
                 this._schemaHasKey(panelBlur, 'static-blur') &&
                 this._schemaHasKey(panelBlur, 'style-panel')) {
+                const targets = [
+                    [BLUR_PANEL_SCHEMA, 'blur', GLib.Variant.new_boolean(true)],
+                    [BLUR_PANEL_SCHEMA, 'static-blur', GLib.Variant.new_boolean(false)],
+                    [BLUR_PANEL_SCHEMA, 'override-background', GLib.Variant.new_boolean(true)],
+                    [BLUR_PANEL_SCHEMA, 'unblur-in-overview', GLib.Variant.new_boolean(false)],
+                    [BLUR_PANEL_SCHEMA, 'style-panel', () => GLib.Variant.new_int32(this._glassStyle()),
+                        current => current.get_int32() !== 0],
+                ];
+                if (this._schemaHasKey(popupBlur, 'menu-corner-radius')) {
+                    targets.push([BLUR_POPUP_SCHEMA, 'menu-corner-radius', GLib.Variant.new_int32(11),
+                        current => current.get_int32() <= 14]);
+                }
                 this._addDisplacingSwitchRow(panelGroup, {
                     id: PANEL_GLASS_SWITCH_ID,
                     title: 'Frosted Glass Menu Bar',
-                    subtitle: 'Live Blur my Shell translucency over windows, matching the frosted-glass dock',
-                    targets: [
-                        [BLUR_PANEL_SCHEMA, 'blur', GLib.Variant.new_boolean(true)],
-                        [BLUR_PANEL_SCHEMA, 'static-blur', GLib.Variant.new_boolean(false)],
-                        [BLUR_PANEL_SCHEMA, 'override-background', GLib.Variant.new_boolean(true)],
-                        [BLUR_PANEL_SCHEMA, 'unblur-in-overview', GLib.Variant.new_boolean(false)],
-                        [BLUR_PANEL_SCHEMA, 'style-panel', () => GLib.Variant.new_int32(this._glassStyle()),
-                            current => current.get_int32() !== 0],
-                    ],
+                    subtitle: 'Live Blur my Shell translucency over windows and compact 11px menu corners',
+                    targets,
                 });
             }
         }

@@ -642,8 +642,11 @@ export default class GlobalMenuExtension extends Extension {
         this._indicatorPaddingId = GLib.idle_add(GLib.PRIORITY_DEFAULT_IDLE, () => {
             this._indicatorPaddingId = 0;
             // A queued signal can still arrive after disable() has run.
-            if (this._settings && !this._shellGone)
+            if (this._settings && !this._shellGone) {
+                if (this._settings.get_boolean('group-spotlight-with-quick-settings'))
+                    this._guard('grouping Spotlight', () => this._groupSpotlightWithQuickSettings());
                 this._guard('padding a late indicator', () => this._applyIconPadding());
+            }
             return GLib.SOURCE_REMOVE;
         });
     }
@@ -672,12 +675,9 @@ export default class GlobalMenuExtension extends Extension {
 
     // macOS keeps Spotlight immediately beside the Control Center icons.
     _groupSpotlightWithQuickSettings() {
-        if (this._spotlightMoved)
-            return;
-
         const rightBox = Main.panel._rightBox;
         const quickSettings = Main.panel.statusArea.quickSettings?.container;
-        const spotlight = this._findSpotlightIndicator(rightBox);
+        const spotlight = this._findSpotlightIndicator(rightBox) ?? this._searchButton?.container;
         if (!rightBox || !quickSettings || !spotlight || spotlight === quickSettings)
             return;
 
@@ -685,16 +685,30 @@ export default class GlobalMenuExtension extends Extension {
         if (!parent)
             return;
 
-        this._spotlightMoved = {
-            actor: spotlight,
-            parent,
-            index: parent.get_children().indexOf(spotlight),
-        };
+        const rightChildren = this._childrenOf(rightBox);
+        const quickSettingsIndex = rightChildren.indexOf(quickSettings);
+        if (parent === rightBox && quickSettingsIndex >= 0 &&
+            rightChildren.indexOf(spotlight) === quickSettingsIndex - 1)
+            return;
+
+        if (!this._spotlightMoved || this._spotlightMoved.actor !== spotlight) {
+            this._spotlightMoved = {
+                actor: spotlight,
+                parent,
+                index: this._childrenOf(parent).indexOf(spotlight),
+            };
+        }
+
+        if (parent === rightBox && quickSettingsIndex >= 0 &&
+            typeof rightBox.set_child_below_sibling === 'function') {
+            rightBox.set_child_below_sibling(spotlight, quickSettings);
+            return;
+        }
 
         parent.remove_child(spotlight);
-        const quickSettingsIndex = rightBox.get_children().indexOf(quickSettings);
-        if (quickSettingsIndex >= 0)
-            rightBox.insert_child_at_index(spotlight, quickSettingsIndex);
+        const nextIndex = this._childrenOf(rightBox).indexOf(quickSettings);
+        if (nextIndex >= 0)
+            rightBox.insert_child_at_index(spotlight, nextIndex);
         else
             rightBox.add_child(spotlight);
     }
@@ -1076,7 +1090,11 @@ export default class GlobalMenuExtension extends Extension {
                 existing.destroy();
             this._searchButton = new SearchButton(this._settings);
             Main.panel.addToStatusArea('pearup-search', this._searchButton, 0, 'right');
+            if (this._settings.get_boolean('group-spotlight-with-quick-settings'))
+                this._guard('grouping Spotlight', () => this._groupSpotlightWithQuickSettings());
         } else if (!shouldShow && this._searchButton) {
+            if (this._spotlightMoved?.actor === this._searchButton.container)
+                this._spotlightMoved = null;
             this._searchButton.destroy();
             this._searchButton = null;
         }
