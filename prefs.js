@@ -148,6 +148,7 @@ const MAGIC_LAMP_URL = 'https://extensions.gnome.org/extension/3740/compiz-alike
 // group is a link. Its number cannot be had from the uuid either.
 const BLUR_MY_SHELL_UUID = 'blur-my-shell@aunetx';
 const BLUR_DOCK_SCHEMA = 'org.gnome.shell.extensions.blur-my-shell.dash-to-dock';
+const BLUR_PANEL_SCHEMA = 'org.gnome.shell.extensions.blur-my-shell.panel';
 const BLUR_MY_SHELL_URL = 'https://extensions.gnome.org/extension/3193/blur-my-shell/';
 
 // What the Dock component calls its three looks, as `style-dash-to-dock`:
@@ -164,6 +165,7 @@ const GLASS_BRIGHTNESS_RANGE = { lower: 50, upper: 100 };
 // The Frosted Glass switch's record of what it replaced; the tint and the
 // brightness beside it update it as they move.
 const GLASS_SWITCH_ID = 'frosted-glass';
+const PANEL_GLASS_SWITCH_ID = 'panel-frosted-glass';
 
 // Smaller window buttons are CSS in the user's own gtk.css, one file per GTK
 // major version, because an app reads the one for the toolkit it was built
@@ -507,6 +509,7 @@ const EXTENSION_SCHEMA_OWNERS = {
     [DASH_TO_DOCK_SCHEMA]: DASH_TO_DOCK_UUID,
     [ROUNDED_CORNERS_SCHEMA]: ROUNDED_CORNERS_UUID,
     [BLUR_DOCK_SCHEMA]: BLUR_MY_SHELL_UUID,
+    [BLUR_PANEL_SCHEMA]: BLUR_MY_SHELL_UUID,
 };
 
 const BUTTON_LAYOUT_LEFT = 'close,minimize,maximize:appmenu';
@@ -4430,6 +4433,27 @@ export default class GlobalMenuPreferences extends ExtensionPreferences {
             settings.bind(key, row, 'active', Gio.SettingsBindFlags.DEFAULT);
         }
 
+        if (this._extensionInstalled(BLUR_MY_SHELL_UUID)) {
+            const panelBlur = this._settingsForSchema(BLUR_PANEL_SCHEMA);
+            if (this._schemaHasKey(panelBlur, 'blur') &&
+                this._schemaHasKey(panelBlur, 'static-blur') &&
+                this._schemaHasKey(panelBlur, 'style-panel')) {
+                this._addDisplacingSwitchRow(panelGroup, {
+                    id: PANEL_GLASS_SWITCH_ID,
+                    title: 'Frosted Glass Menu Bar',
+                    subtitle: 'Live Blur my Shell translucency over windows, matching the frosted-glass dock',
+                    targets: [
+                        [BLUR_PANEL_SCHEMA, 'blur', GLib.Variant.new_boolean(true)],
+                        [BLUR_PANEL_SCHEMA, 'static-blur', GLib.Variant.new_boolean(false)],
+                        [BLUR_PANEL_SCHEMA, 'override-background', GLib.Variant.new_boolean(true)],
+                        [BLUR_PANEL_SCHEMA, 'unblur-in-overview', GLib.Variant.new_boolean(false)],
+                        [BLUR_PANEL_SCHEMA, 'style-panel', () => GLib.Variant.new_int32(this._glassStyle()),
+                            current => current.get_int32() !== 0],
+                    ],
+                });
+            }
+        }
+
         const spacingGroup = new Adw.PreferencesGroup({
             title: 'Status Area Spacing',
             description: 'Room between the groups on the right of the bar, and around each item in them',
@@ -5286,6 +5310,20 @@ export default class GlobalMenuPreferences extends ExtensionPreferences {
         barPadRow.row.set_subtitle('Room on each side of File, Edit, View. Zero packs them together');
         settings.connect('changed::menu-bar-padding',
             () => barPadRow.setValue(settings.get_int('menu-bar-padding')));
+
+        const mediumRow = new Adw.SwitchRow({
+            title: 'Medium Font Weight (500)',
+            subtitle: 'Matches macOS SF Pro Text’s optical weight on HiDPI screens while keeping the app title bold',
+        });
+        lookGroup.add(mediumRow);
+        settings.bind('menu-bar-medium-weight', mediumRow, 'active', Gio.SettingsBindFlags.DEFAULT);
+
+        const desktopMenusRow = new Adw.SwitchRow({
+            title: 'Show File Manager Menus on Empty Desktop',
+            subtitle: 'Keeps Files (or Finder) anchored on the bar when no window is in front, as macOS does',
+        });
+        lookGroup.add(desktopMenusRow);
+        settings.bind('show-desktop-menus', desktopMenusRow, 'active', Gio.SettingsBindFlags.DEFAULT);
 
         return page;
     }

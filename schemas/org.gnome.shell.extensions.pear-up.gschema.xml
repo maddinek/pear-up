@@ -71,6 +71,16 @@
       <summary>Horizontal padding of each File/Edit title, in pixels</summary>
       <description>Room on each side of a title. Zero packs them against each other.</description>
     </key>
+    <key name="show-desktop-menus" type="b">
+      <default>false</default>
+      <summary>Show file manager menus when no window is in front</summary>
+      <description>As on macOS, where Finder stays on the bar whenever the desktop is focused or all windows are minimized.</description>
+    </key>
+    <key name="menu-bar-medium-weight" type="b">
+      <default>false</default>
+      <summary>Use medium (500) font weight across the menu bar</summary>
+      <description>Matches macOS SF Pro Text's optical weight on HiDPI screens while keeping the active app title bold (700).</description>
+    </key>
 
     <key name="hide-overview-button" type="b"><default>true</default><summary>Hide the Activities/overview button</summary></key>
 

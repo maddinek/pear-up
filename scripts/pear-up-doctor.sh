@@ -473,6 +473,7 @@ is_real_home = sys.argv[4] == 'true'
 
 SCROLL_EXEC_KEY = 'X-Pear-Up-Scroll-Exec'
 SCROLL_SEEDED_KEY = 'X-Pear-Up-Seeded'
+SCROLL_WMCLASS_KEY = 'X-Pear-Up-StartupWMClass'
 FEATURE = 'WaylandUnscaledTouchpadScrolling'
 OWN_UNSCALED_RE = re.compile(r'\s+--enable-features=WaylandUnscaledTouchpadScrolling:scroll_scaling_factor/([0-9.]+)(?=\s|$)')
 OWN_OZONE_RE = re.compile(r'\s+--ozone-platform=(?:x11|wayland)(?=\s|$)')
@@ -623,7 +624,7 @@ def insert_flags(clean_exec, flags_str):
     prog = pm.group(0)
     return f'{prog} {flags_str}{clean_exec[len(prog):]}'
 
-def rewrite_desktop(text, desired_flags, strip_ozone=False, mark_seeded=False):
+def rewrite_desktop(text, desired_flags, strip_ozone=False, mark_seeded=False, x11_wm=None):
     lines = text.split('\n')
     secs = parse_sections(lines)
     main = next((s for s in secs if s['header'] == '[Desktop Entry]'), None)
@@ -649,6 +650,28 @@ def rewrite_desktop(text, desired_flags, strip_ozone=False, mark_seeded=False):
             lines[s['ours']] = f'{SCROLL_EXEC_KEY}={orig}'
         else:
             lines.insert(s['exec'] + 1, f'{SCROLL_EXEC_KEY}={orig}')
+    main_now = next((s for s in parse_sections(lines) if s['header'] == '[Desktop Entry]'), None)
+    if main_now:
+        wm_idx = saved_wm_idx = -1
+        for j in range(main_now['start'] + 1, main_now['end'] + 1):
+            if wm_idx < 0 and lines[j].startswith('StartupWMClass='):
+                wm_idx = j
+            elif saved_wm_idx < 0 and lines[j].startswith(SCROLL_WMCLASS_KEY + '='):
+                saved_wm_idx = j
+        want_x11_wm = (desired_flags == '--ozone-platform=x11' and bool(x11_wm))
+        if want_x11_wm and wm_idx >= 0:
+            orig_wm = lines[saved_wm_idx][len(SCROLL_WMCLASS_KEY) + 1:] if saved_wm_idx >= 0 else lines[wm_idx][len('StartupWMClass='):]
+            if orig_wm != x11_wm:
+                lines[wm_idx] = f'StartupWMClass={x11_wm}'
+                if saved_wm_idx >= 0:
+                    lines[saved_wm_idx] = f'{SCROLL_WMCLASS_KEY}={orig_wm}'
+                else:
+                    lines.insert(wm_idx + 1, f'{SCROLL_WMCLASS_KEY}={orig_wm}')
+        elif saved_wm_idx >= 0:
+            orig_wm = lines[saved_wm_idx][len(SCROLL_WMCLASS_KEY) + 1:]
+            if wm_idx >= 0:
+                lines[wm_idx] = f'StartupWMClass={orig_wm}'
+            del lines[saved_wm_idx]
     if mark_seeded:
         updated_main = next((s for s in parse_sections(lines) if s['header'] == '[Desktop Entry]'), None)
         if updated_main and updated_main['seeded'] < 0:
@@ -718,12 +741,14 @@ ELECTRON_APPS = [
     {'name': '1Password', 'desktops': ['1password.desktop', 'com.onepassword.OnePassword.desktop'],
      'system': ['/usr/share/applications/1password.desktop'],
      'autostarts': ['com.onepassword.OnePassword.desktop'],
-     'bins': ['/opt/1Password/1password', '/usr/lib/opt/1Password/1password'], 'inner': None},
+     'bins': ['/opt/1Password/1password', '/usr/lib/opt/1Password/1password'], 'inner': None,
+     'x11_wm': 'com.onepassword.OnePassword'},
     {'name': 'Cursor', 'desktops': ['cursor.desktop', 'cursor-url-handler.desktop'],
      'system': ['/usr/share/applications/cursor.desktop'], 'autostarts': [],
      'bins': ['Applications/cursor.AppImage', '/usr/share/cursor/cursor'], 'inner': 'usr/bin/cursor'},
     {'name': 'Antigravity', 'desktops': ['antigravity-app.desktop'], 'system': [], 'autostarts': [],
-     'bins': ['.local/opt/antigravity-app/antigravity'], 'inner': None},
+     'bins': ['.local/opt/antigravity-app/antigravity'], 'inner': None,
+     'x11_wm': 'antigravity'},
     {'name': 'Antigravity IDE', 'desktops': ['antigravity-ide.desktop'], 'system': [], 'autostarts': [],
      'bins': ['.local/opt/antigravity-ide/antigravity-ide'], 'inner': None},
 ]
@@ -744,15 +769,15 @@ for app in ELECTRON_APPS:
     for dname in app['desktops']:
         upath = os.path.join(apps_dir, dname)
         if os.path.isfile(upath):
-            electron_targets.append({'name': app['name'], 'path': upath, 'seed': None, 'bin': bin_path, 'inner': app['inner']})
+            electron_targets.append({'name': app['name'], 'path': upath, 'seed': None, 'bin': bin_path, 'inner': app['inner'], 'x11_wm': app.get('x11_wm')})
             if dname == seed_base or not seed_base:
                 matched_primary = True
     if not matched_primary and seed and seed_base:
-        electron_targets.append({'name': app['name'], 'path': os.path.join(apps_dir, seed_base), 'seed': seed, 'bin': bin_path, 'inner': app['inner']})
+        electron_targets.append({'name': app['name'], 'path': os.path.join(apps_dir, seed_base), 'seed': seed, 'bin': bin_path, 'inner': app['inner'], 'x11_wm': app.get('x11_wm')})
     for aname in app['autostarts']:
         apath = os.path.join(autostart_dir, aname)
         if os.path.isfile(apath):
-            electron_targets.append({'name': f"{app['name']} (autostart)", 'path': apath, 'seed': None, 'bin': bin_path, 'inner': app['inner']})
+            electron_targets.append({'name': f"{app['name']} (autostart)", 'path': apath, 'seed': None, 'bin': bin_path, 'inner': app['inner'], 'x11_wm': None})
 
 browser_desktops = []
 for bname, dfile, sys_seed in [
@@ -824,7 +849,7 @@ if any_managed or best_factor is not None:
             continue
         sup = supports_unscaled(t['bin'], t['inner'])
         eflag = f'--ozone-platform=wayland --enable-features=WaylandUnscaledTouchpadScrolling:scroll_scaling_factor/{factor}' if sup else '--ozone-platform=x11'
-        new_txt, skipped = rewrite_desktop(src, eflag, strip_ozone=True, mark_seeded=(cur is None))
+        new_txt, skipped = rewrite_desktop(src, eflag, strip_ozone=True, mark_seeded=(cur is None), x11_wm=t.get('x11_wm'))
         if skipped:
             continue
         if cur != new_txt:

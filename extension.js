@@ -32,6 +32,7 @@ const PANEL_TWEAK_KEYS = [
     'gap-before-quick-settings',
     'gap-before-clock',
     'status-icon-padding',
+    'menu-bar-medium-weight',
 ];
 
 // Which panel item each spacing setting sits in front of. Applied as a margin
@@ -376,6 +377,11 @@ export default class GlobalMenuExtension extends Extension {
         // A queued signal can still arrive after disable() has run.
         if (!this._settings)
             return;
+
+        if (this._settings.get_boolean('menu-bar-medium-weight'))
+            Main.panel.add_style_class_name('pearup-panel-medium');
+        else
+            Main.panel.remove_style_class_name('pearup-panel-medium');
 
         const clockOnRight = this._settings.get_boolean('clock-on-the-right');
         const clockWasMoved = this._clockMoved;
@@ -1451,8 +1457,10 @@ export default class GlobalMenuExtension extends Extension {
         this._guard('showing the Activities button', () => this._showOverviewButton());
         this._guard('restoring the clock', () => this._restoreClock());
         this._guard('showing the power icon', () => this._showPowerButton());
-        this._guard('dropping the panel style', () =>
-            Main.panel.remove_style_class_name('pearup-panel'));
+        this._guard('dropping the panel style', () => {
+            Main.panel.remove_style_class_name('pearup-panel-medium');
+            Main.panel.remove_style_class_name('pearup-panel');
+        });
         this._guard('restoring the dock highlight', () =>
             Main.layoutManager.uiGroup.remove_style_class_name(DOCK_PLAIN_FOCUS_CLASS));
 

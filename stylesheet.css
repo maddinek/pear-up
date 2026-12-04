@@ -1,18 +1,45 @@
 /* macOS-inspired menu bar styling for Pear Up */
 
 #panel.pearup-panel {
+  height: 28px;
   font-size: 13px;
   font-weight: 400;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.07);
 }
 
-/* Regular weight for everything in the bar — the menu titles, the clock, and
-   other extensions' indicators too — as in the macOS menu bar. The rule above
-   is not enough on its own: the shell theme gives .panel-button a weight of its
-   own (bold), and a rule on the button beats any weight it would inherit from
-   the panel. Specificity is not the problem — St ranks every extension
-   stylesheet above the shell theme — so this only has to name the button. */
+#panel.pearup-panel:overview {
+  border-bottom-color: transparent;
+}
+
+#panel.pearup-panel.pearup-panel-medium {
+  font-weight: 500;
+}
+
+/* Regular weight by default (or 500 Medium when pearup-panel-medium is enabled)
+   for everything in the bar — the menu titles, the clock, and other extensions'
+   indicators — and crisp 5px macOS squircle highlights instead of GNOME's 999px
+   stadium bubbles. */
 #panel.pearup-panel .panel-button {
   font-weight: 400;
+  color: rgba(255, 255, 255, 0.94);
+  border-radius: 5px;
+  border: 2px solid transparent;
+  transition-duration: 100ms;
+}
+
+#panel.pearup-panel.pearup-panel-medium .panel-button {
+  font-weight: 500;
+}
+
+#panel.pearup-panel .panel-button:hover,
+#panel.pearup-panel .panel-button:focus {
+  box-shadow: inset 0 0 0 100px rgba(255, 255, 255, 0.11);
+}
+
+#panel.pearup-panel .panel-button:active,
+#panel.pearup-panel .panel-button:checked,
+#panel.pearup-panel .panel-button:checked:hover {
+  box-shadow: inset 0 0 0 100px rgba(255, 255, 255, 0.20);
 }
 
 /* Menu titles: File, Edit, View, … Horizontal padding and type size
@@ -28,14 +55,23 @@
 }
 
 /* Active app name (Firefox, Cursor, …) — bold like macOS, the one heavy word
-   in a bar of regular ones. */
-#panel.pearup-panel .pearup-app-menu .panel-button-label {
-  font-weight: 700;
+   in a bar of regular/medium ones, with a touch of breathing room before File. */
+#panel.pearup-panel .pearup-app-menu {
+  margin-right: 2px;
 }
 
-/* Pear / system menu button */
+#panel.pearup-panel .pearup-app-menu .panel-button-label {
+  font-weight: 700;
+  color: #ffffff;
+}
+
+/* Pear / system menu button — PanelMenu.Button (ButtonBox) measures horizontal
+   padding from -natural/-minimum-hpadding rather than CSS padding. */
 #panel.pearup-panel .pearup-system-menu {
-  padding: 0 4px 0 8px;
+  margin-left: 6px;
+  margin-right: 2px;
+  -natural-hpadding: 8px;
+  -minimum-hpadding: 6px;
 }
 
 /* Section headings inside our menus — "Open Windows", "Applications". GNOME's
@@ -56,7 +92,7 @@
 }
 
 #panel.pearup-panel .pearup-logo-icon {
-  icon-size: 14px;
+  icon-size: 15px;
 }
 
 /* The clock is reparented to the far right in extension.js, with the status
@@ -65,24 +101,36 @@
    Everything below strips the horizontal space GNOME builds into these items,
    so the status-icon-padding setting is the only thing that adds any. That is
    what lets zero mean zero: leave any of it in place and the slider bottoms out
-   against padding it does not control. */
+   against padding it does not control. GNOME's theme suppresses box-shadow on
+   .clock-display and draws a 999px pill on .clock instead (which clips when
+   .clock has 0 padding), so we move the 5px highlight onto .clock-display. */
 #panel.pearup-panel .panel-button.clock-display {
   margin-left: 0;
   padding-left: 0;
   padding-right: 0;
+  font-size: 13px;
 }
 
-/* Regular weight comes from the .panel-button rule above: the clock is one. */
-#panel.pearup-panel .clock-display {
-  font-size: 13px;
+#panel.pearup-panel .panel-button.clock-display:hover,
+#panel.pearup-panel .panel-button.clock-display:focus {
+  box-shadow: inset 0 0 0 100px rgba(255, 255, 255, 0.11) !important;
+}
+
+#panel.pearup-panel .panel-button.clock-display:active,
+#panel.pearup-panel .panel-button.clock-display:checked,
+#panel.pearup-panel .panel-button.clock-display:checked:hover {
+  box-shadow: inset 0 0 0 100px rgba(255, 255, 255, 0.20) !important;
 }
 
 #panel.pearup-panel .clock-display .clock {
   padding: 0;
+  background-color: transparent !important;
+  box-shadow: none !important;
+  font-feature-settings: "tnum";
 }
 
 #panel.pearup-panel .clock-display-box {
-  spacing: 0;
+  spacing: 5px;
 }
 
 #panel.pearup-panel .panel-status-indicators-box {
@@ -90,6 +138,7 @@
 }
 
 #panel.pearup-panel .system-status-icon {
+  icon-size: 15px;
   padding: 0;
   margin: 0;
 }
@@ -109,25 +158,63 @@
   padding-right: 6px;
 }
 
-/* Vitals (github.com/corecoding/Vitals) shows its readouts as a row of icon and
-   value pairs in one panel button, spaced 11px apart in the bar's own type.
-   macOS menu bar stat apps keep theirs closer together and a size below the
-   bar's, so both are set here. They used to be edited into Vitals' own
-   stylesheet, which an update of Vitals overwrites; here they survive it, and
-   none of Vitals' settings are touched.
-
-   Vitals' rules are a single class each, and extension stylesheets rank
-   against each other by specificity, so the panel's ID puts these ahead of
-   them whichever of the two extensions loaded last. The weight is named too,
-   although the label inherits the same one from the button: a stylesheet of
-   Vitals' that sets its own would otherwise win the label. */
+/* Vitals (github.com/corecoding/Vitals): compact icon/value spacing, tabular
+   numerals so digit updates never shift neighbouring icons, and weight matching
+   the panel mode. */
 #panel.pearup-panel .vitals-panel-menu {
   spacing: 5px;
+}
+
+#panel.pearup-panel .vitals-panel-menu StIcon {
+  icon-size: 14px;
+  color: rgba(255, 255, 255, 0.84);
 }
 
 #panel.pearup-panel .vitals-panel-label {
   font-size: 12px;
   font-weight: 400;
+  font-feature-settings: "tnum";
+  color: rgba(255, 255, 255, 0.88);
+}
+
+#panel.pearup-panel.pearup-panel-medium .vitals-panel-label {
+  font-weight: 500;
+}
+
+/* Crisp macOS Sequoia/Tahoe dropdown geometry scoped to Pear Up's own System
+   and Global Menu popovers (leaving Quick Settings and Calendar untouched). */
+.pearup-popup-menu {
+  min-width: 12em;
+  -arrow-rise: 4px;
+}
+
+.pearup-popup-menu .popup-menu-content {
+  padding: 5px;
+  border-radius: 10px;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+}
+
+.pearup-popup-menu .popup-menu-item {
+  border-radius: 6px;
+  padding: 5px 10px;
+  spacing: 8px;
+}
+
+.pearup-popup-menu .popup-menu-item:focus,
+.pearup-popup-menu .popup-menu-item:hover,
+.pearup-popup-menu .popup-menu-item:selected {
+  background-color: rgba(10, 132, 255, 0.88) !important;
+  color: #ffffff !important;
+}
+
+.pearup-popup-menu .popup-menu-item:focus .pearup-menu-accel,
+.pearup-popup-menu .popup-menu-item:hover .pearup-menu-accel,
+.pearup-popup-menu .popup-menu-item:selected .pearup-menu-accel {
+  color: rgba(255, 255, 255, 0.85);
+}
+
+.pearup-popup-menu .popup-separator-menu-item {
+  margin: 3px 8px;
 }
 
 /* Dash to Dock puts a grey backdrop behind the focused app's icon; the macOS

@@ -14,7 +14,7 @@ import * as PanelMenu from "resource:///org/gnome/shell/ui/panelMenu.js";
 import * as PopupMenu from "resource:///org/gnome/shell/ui/popupMenu.js";
 import * as BoxPointer from "resource:///org/gnome/shell/ui/boxpointer.js";
 import * as Main from "resource:///org/gnome/shell/ui/main.js";
-import { LOGO_ROLE } from './systemMenu.js';
+import { LOGO_ROLE, formatAccelerator } from './systemMenu.js';
 import { pinTranslationX } from './menuPin.js';
 import { quitApp } from './util.js';
 import {
@@ -63,6 +63,16 @@ const SYNTHESISED_SHORTCUTS = {
     'native-open-with': '<Shift>F10',
 };
 
+const DISPLAY_SHORTCUTS = {
+    ...SYNTHESISED_SHORTCUTS,
+    'new-app-window': '<Control>n',
+    'new-file-manager-win': '<Control>n',
+    'new-folder': '<Control><Shift>n',
+    'close': '<Super>w',
+    'minimize': '<Super>m',
+    'quit': '<Super>q',
+};
+
 // The windows the menu bar speaks for. A dialog is its app's window like any
 // other, and the app's menus still apply to it; the preferences window of an
 // extension, Pear Up's own among them, is one — GNOME's Extensions app opens it
@@ -81,6 +91,7 @@ const MENU_WINDOW_TYPES = new Set([
 export const MENU_CONTENT_KEYS = [
     'show-indicator',
     'desktop-app-name',
+    'show-desktop-menus',
     'menu-app-enabled',
     'menu-file-enabled',
     'menu-edit-enabled',
@@ -126,6 +137,7 @@ const TopLevelMenuButton = GObject.registerClass(
       this.add_style_class_name('pearup-menu-button');
       if (isAppMenu)
           this.add_style_class_name('pearup-app-menu');
+      this.menu?.actor?.add_style_class_name?.('pearup-popup-menu');
 
       // GNOME 50 PanelMenu.Button has no `.label` at all. Keep a local
       // handle so we never touch `.clutter_text` on undefined.
@@ -639,6 +651,19 @@ const TopLevelMenuButton = GObject.registerClass(
           parentMenu.addMenuItem(subMenu);
         } else {
           const menuItem = new PopupMenu.PopupMenuItem(item.label);
+          const rawAccel = item.action?.startsWith('custom-shortcut:')
+            ? item.action.slice('custom-shortcut:'.length)
+            : DISPLAY_SHORTCUTS[item.action] ?? null;
+          const formattedAccel = formatAccelerator(rawAccel);
+          if (formattedAccel) {
+            menuItem.add_child(new St.Label({
+              text: formattedAccel,
+              style_class: 'pearup-menu-accel',
+              x_expand: true,
+              x_align: Clutter.ActorAlign.END,
+              y_align: Clutter.ActorAlign.CENTER,
+            }));
+          }
           if (item.enabled === false) {
             menuItem.setSensitive(false);
           } else if (item.action) {
@@ -728,8 +753,24 @@ export class MenuManager {
                 );
 
                 if (!isBlacklisted && (detectedApp || wmClass)) {
+                    if (detectedApp && detectedApp.is_window_backed?.() && wmClass) {
+                        const appSys = Shell.AppSystem.get_default();
+                        const lower = wmClass.toLowerCase();
+                        for (const cand of [`${lower}.desktop`, `${lower}-app.desktop`]) {
+                            const matched = appSys?.lookup_app?.(cand);
+                            if (matched) {
+                                detectedApp = matched;
+                                break;
+                            }
+                        }
+                    }
                     if (detectedApp) {
                         appName = detectedApp.get_name();
+                        if (detectedApp.is_window_backed?.() && appName && appName === appName.toLowerCase()) {
+                            appName = appName.split(/[-_\s]+/)
+                                .map(w => w ? w.charAt(0).toUpperCase() + w.slice(1) : '')
+                                .join(' ');
+                        }
                         desktopId = detectedApp.get_id();
                         isAppFocused = true;
                     } else if (wmClass) {
@@ -744,16 +785,39 @@ export class MenuManager {
         }
 
         let isFiles = isFileManager(desktopId, wmClass);
+        const showDesktop = !isAppFocused && this._settings.get_boolean('show-desktop-menus');
+        if (showDesktop) {
+            const appSys = Shell.AppSystem.get_default();
+            for (const candidate of [
+                'org.gnome.Nautilus.desktop',
+                'org.gnome.Files.desktop',
+                'thunar.desktop',
+                'nemo.desktop',
+                'org.kde.dolphin.desktop',
+                'caja.desktop',
+            ]) {
+                const found = appSys?.lookup_app?.(candidate);
+                if (found) {
+                    detectedApp = found;
+                    desktopId = candidate;
+                    break;
+                }
+            }
+            const defaultLabel = detectedApp?.get_name?.() || 'Files';
+            appName = fileManagerName(this._settings.get_string('desktop-app-name'), defaultLabel);
+            isFiles = true;
+        }
 
         const appMenuChildren = () =>
             this._appMenuChildren(detectedApp, appName, desktopId);
 
         // Nothing in front: keep the System Menu (pear) and any custom
-        // menus, but do not pretend Nautilus/Finder is the focused app.
-        const menuData = isAppFocused
+        // menus unless show-desktop-menus anchors the file manager bar.
+        const hasBar = isAppFocused || showDesktop;
+        const menuData = hasBar
             ? this._appMenuData(appName, isFiles)
             : this._buildCustomMenus();
-        const appMenuIndex = isAppFocused && this._settings.get_boolean('menu-app-enabled')
+        const appMenuIndex = hasBar && this._settings.get_boolean('menu-app-enabled')
             ? 0 : -1;
 
         // Focus moves between windows all the time — and lands on a window as

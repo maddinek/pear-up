@@ -210,7 +210,8 @@
       "lookup_app"
     ],
     "Shell.App": [
-      "request_quit"
+      "request_quit",
+      "is_window_backed"
     ],
     "Shell.WindowTracker": [
       "get_window_app"

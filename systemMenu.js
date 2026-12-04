@@ -120,10 +120,13 @@ const KEY_LABELS = {
     Escape: 'Esc',
     Return: 'Enter',
     space: 'Space',
+    period: '.',
+    Left: '←',
+    Right: '→',
 };
 
 // "<Super>l" is what the setting holds; "Super+L" is what a menu should say.
-function formatAccelerator(accel) {
+export function formatAccelerator(accel) {
     if (!accel)
         return null;
 
@@ -150,6 +153,7 @@ export const SystemMenuButton = GObject.registerClass(
         super._init(0.5, 'System Menu');
 
         this.add_style_class_name('pearup-system-menu');
+        this.menu?.actor?.add_style_class_name?.('pearup-popup-menu');
         this._settings = settings;
         this._extensionPath = extensionPath;
         this._systemActions = SystemActions.getDefault();

@@ -9,6 +9,7 @@ import GLib from 'gi://GLib';
 
 export const SCROLL_EXEC_KEY = 'X-Pear-Up-Scroll-Exec';
 export const SCROLL_SEEDED_KEY = 'X-Pear-Up-Seeded';
+export const SCROLL_WMCLASS_KEY = 'X-Pear-Up-StartupWMClass';
 
 export const WAYLAND_UNSCALED_FEATURE = 'WaylandUnscaledTouchpadScrolling';
 const OWN_UNSCALED_RE = /\s+--enable-features=WaylandUnscaledTouchpadScrolling:scroll_scaling_factor\/([0-9.]+)(?=\s|$)/g;
@@ -43,6 +44,7 @@ export const ELECTRON_SCROLL_APPS = [
         systemDesktops: ['/usr/share/applications/1password.desktop'],
         autostarts: ['com.onepassword.OnePassword.desktop'],
         binaries: ['/opt/1Password/1password', '/usr/lib/opt/1Password/1password'],
+        x11WmClass: 'com.onepassword.OnePassword',
     },
     {
         id: 'cursor',
@@ -57,6 +59,7 @@ export const ELECTRON_SCROLL_APPS = [
         name: 'Antigravity',
         desktops: ['antigravity-app.desktop'],
         binaries: ['.local/opt/antigravity-app/antigravity'],
+        x11WmClass: 'antigravity',
     },
     {
         id: 'antigravity-ide',
@@ -288,7 +291,7 @@ export function inspectDesktopScroll(text) {
 // Rewrites all sections ([Desktop Entry] + [Desktop Action *]) in `text` to
 // apply `desiredFlags` (or restore originals when `desiredFlags` is null).
 // Returns { text: string|null, deleteFile: boolean, skippedForeign: boolean }.
-export function rewriteDesktopScrollText(text, desiredFlags, { stripOzone = false, markSeeded = false } = {}) {
+export function rewriteDesktopScrollText(text, desiredFlags, { stripOzone = false, markSeeded = false, x11WmClass = null } = {}) {
     const lines = text.split('\n');
     const initialSections = parseDesktopSections(lines);
     const main = initialSections.find(s => s.header === '[Desktop Entry]');
@@ -341,6 +344,39 @@ export function rewriteDesktopScrollText(text, desiredFlags, { stripOzone = fals
         }
     }
 
+    // Reconcile StartupWMClass in [Desktop Entry] when X11 mode changes an
+    // Electron app's WM_CLASS (e.g. Antigravity -> antigravity, 1Password ->
+    // com.onepassword.OnePassword), restoring on Wayland promotion or switch-off.
+    const mainNow = parseDesktopSections(lines).find(s => s.header === '[Desktop Entry]');
+    if (mainNow) {
+        let wmIdx = -1;
+        let savedWmIdx = -1;
+        for (let j = mainNow.start + 1; j <= mainNow.end; j++) {
+            if (wmIdx < 0 && lines[j].startsWith('StartupWMClass='))
+                wmIdx = j;
+            else if (savedWmIdx < 0 && lines[j].startsWith(`${SCROLL_WMCLASS_KEY}=`))
+                savedWmIdx = j;
+        }
+        const wantX11Wm = desiredFlags === '--ozone-platform=x11' && x11WmClass;
+        if (wantX11Wm && wmIdx >= 0) {
+            const origWm = savedWmIdx >= 0
+                ? lines[savedWmIdx].slice(SCROLL_WMCLASS_KEY.length + 1)
+                : lines[wmIdx].slice('StartupWMClass='.length);
+            if (origWm !== x11WmClass) {
+                lines[wmIdx] = `StartupWMClass=${x11WmClass}`;
+                if (savedWmIdx >= 0)
+                    lines[savedWmIdx] = `${SCROLL_WMCLASS_KEY}=${origWm}`;
+                else
+                    lines.splice(wmIdx + 1, 0, `${SCROLL_WMCLASS_KEY}=${origWm}`);
+            }
+        } else if (savedWmIdx >= 0) {
+            const origWm = lines[savedWmIdx].slice(SCROLL_WMCLASS_KEY.length + 1);
+            if (wmIdx >= 0)
+                lines[wmIdx] = `StartupWMClass=${origWm}`;
+            lines.splice(savedWmIdx, 1);
+        }
+    }
+
     if (markSeeded && desiredFlags !== null) {
         const updatedMain = parseDesktopSections(lines).find(s => s.header === '[Desktop Entry]');
         if (updatedMain && updatedMain.seeded < 0) {
@@ -386,6 +422,7 @@ export function discoverElectronScrollTargets(home = GLib.get_home_dir()) {
                     seedFrom: null,
                     binaryPath,
                     appImageInnerBin: app.appImageInnerBin ?? null,
+                    x11WmClass: app.x11WmClass ?? null,
                 });
                 if (desktopName === seedBasename || !seedBasename)
                     matchedPrimarySeed = true;
@@ -401,6 +438,7 @@ export function discoverElectronScrollTargets(home = GLib.get_home_dir()) {
                 seedFrom: systemSeed,
                 binaryPath,
                 appImageInnerBin: app.appImageInnerBin ?? null,
+                x11WmClass: app.x11WmClass ?? null,
             });
         }
 
@@ -415,6 +453,7 @@ export function discoverElectronScrollTargets(home = GLib.get_home_dir()) {
                     seedFrom: null,
                     binaryPath,
                     appImageInnerBin: app.appImageInnerBin ?? null,
+                    x11WmClass: null,
                 });
             }
         }
@@ -441,7 +480,11 @@ export function applyDesktopTarget(target, desiredFlags, { stripOzone = false } 
             return false;
         markSeeded = true;
     }
-    const res = rewriteDesktopScrollText(text, desiredFlags, { stripOzone, markSeeded });
+    const res = rewriteDesktopScrollText(text, desiredFlags, {
+        stripOzone,
+        markSeeded,
+        x11WmClass: target.x11WmClass ?? null,
+    });
     if (res.skippedForeign)
         return false;
     if (res.deleteFile) {
