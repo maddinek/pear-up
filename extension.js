@@ -28,6 +28,7 @@ const PANEL_TWEAK_KEYS = [
     'clock-on-the-right',
     'hide-power-button',
     'hide-panel-spacers',
+    'hidden-tray-icons',
     'group-spotlight-with-quick-settings',
     'gap-before-quick-settings',
     'gap-before-clock',
@@ -137,10 +138,12 @@ export default class GlobalMenuExtension extends Extension {
         this._sessionModeId = 0;
         this._resyncId = 0;
         this._indicatorPaddingId = 0;
+        this._traySettleId = 0;
         this._menuSyncId = 0;
         this._menuSyncDeadline = 0;
         this._shellGone = false;
         this._hiddenSpacers = [];
+        this._hiddenTrayIcons = new Map();
         this._gapped = new Set();
         this._padded = new Set();
         this._spotlightMoved = null;
@@ -401,6 +404,8 @@ export default class GlobalMenuExtension extends Extension {
         else
             this._guard('showing panel indicators', () => this._showSpacers());
 
+        this._guard('syncing hidden tray icons', () => this._syncHiddenTrayIcons());
+
         // Spotlight has to be repositioned after the clock, because moving the
         // clock rebuilds the panel boxes.
         if (this._settings.get_boolean('group-spotlight-with-quick-settings'))
@@ -442,6 +447,7 @@ export default class GlobalMenuExtension extends Extension {
         this._releasePowerButton();
         this._releaseOverviewButton();
         this._hiddenSpacers = [];
+        this._releaseHiddenTrayIcons(false);
         this._gapped.clear();
         this._releasePadded();
         this._spotlightMoved = null;
@@ -643,12 +649,132 @@ export default class GlobalMenuExtension extends Extension {
             this._indicatorPaddingId = 0;
             // A queued signal can still arrive after disable() has run.
             if (this._settings && !this._shellGone) {
+                this._guard('syncing hidden tray icons', () => this._syncHiddenTrayIcons());
                 if (this._settings.get_boolean('group-spotlight-with-quick-settings'))
                     this._guard('grouping Spotlight', () => this._groupSpotlightWithQuickSettings());
                 this._guard('padding a late indicator', () => this._applyIconPadding());
             }
             return GLib.SOURCE_REMOVE;
         });
+    }
+
+    _syncHiddenTrayIcons(allowSettle = true) {
+        if (!this._settings)
+            return;
+
+        const rawPatterns = this._settings.get_strv('hidden-tray-icons')
+            .map(s => s.trim())
+            .filter(Boolean);
+        if (rawPatterns.length === 0) {
+            if (this._traySettleId) {
+                GLib.source_remove(this._traySettleId);
+                this._traySettleId = 0;
+            }
+            this._releaseHiddenTrayIcons(true);
+            return;
+        }
+
+        const norm = value => String(value ?? '').toLowerCase().replace(/[^a-z0-9]+/g, '');
+        const needles = new Set();
+        for (const p of rawPatterns) {
+            const n = norm(p);
+            if (!n)
+                continue;
+            needles.add(n);
+            if (n === '1password')
+                needles.add('onepassword');
+            else if (n === 'onepassword')
+                needles.add('1password');
+        }
+
+        const matchedActors = new Set();
+        let pendingAsyncAppInfo = false;
+
+        for (const [role, item] of Object.entries(Main.panel.statusArea ?? {})) {
+            if (!item)
+                continue;
+            const ind = item._indicator;
+            const legacyWm = item._icon?.wm_class;
+            if (!role.startsWith('appindicator-') && !ind && !legacyWm)
+                continue;
+
+            const actor = item.container ?? item;
+            if (!actor?.hide)
+                continue;
+
+            const candidates = [
+                role,
+                item.accessible_name,
+                ind?.id,
+                ind?.title,
+                ind?.uniqueId,
+                ind?.accessibleName,
+                ind?._appInfo?.get_id?.(),
+                ind?._appInfo?.get_display_name?.(),
+                ind?._appInfo?.get_executable?.(),
+                ind?._fakeAppInfo?.get_display_name?.(),
+                ind?._fakeAppInfo?.get_commandline?.(),
+                legacyWm,
+                item._icon?.title,
+            ].map(norm).filter(Boolean);
+
+            const hit = [...needles].some(needle =>
+                candidates.some(candidate => candidate.includes(needle)));
+
+            if (hit) {
+                matchedActors.add(actor);
+                if (!this._hiddenTrayIcons.has(actor)) {
+                    const visId = actor.connect('notify::visible', () => {
+                        if (actor.visible && !this._shellGone)
+                            actor.hide();
+                    });
+                    const destroyId = actor.connect('destroy', () => {
+                        this._hiddenTrayIcons.delete(actor);
+                    });
+                    this._hiddenTrayIcons.set(actor, { visId, destroyId });
+                }
+                if (actor.visible)
+                    actor.hide();
+            } else if (ind && !ind._appInfo && !ind._fakeAppInfo) {
+                pendingAsyncAppInfo = true;
+            }
+        }
+
+        for (const [actor, ids] of [...this._hiddenTrayIcons.entries()]) {
+            if (matchedActors.has(actor))
+                continue;
+            this._hiddenTrayIcons.delete(actor);
+            try {
+                actor.disconnect(ids.visId);
+                actor.disconnect(ids.destroyId);
+                actor.show();
+            } catch {
+                // Already disposed with the indicator.
+            }
+        }
+
+        if (allowSettle && pendingAsyncAppInfo && !this._traySettleId && !this._shellGone) {
+            this._traySettleId = GLib.timeout_add(GLib.PRIORITY_DEFAULT, 450, () => {
+                this._traySettleId = 0;
+                if (this._settings && !this._shellGone)
+                    this._guard('settling hidden tray icons', () => this._syncHiddenTrayIcons(false));
+                return GLib.SOURCE_REMOVE;
+            });
+        }
+    }
+
+    _releaseHiddenTrayIcons(reveal) {
+        for (const [actor, ids] of this._hiddenTrayIcons.entries()) {
+            try {
+                actor.disconnect(ids.visId);
+                actor.disconnect(ids.destroyId);
+                if (reveal)
+                    actor.show();
+            } catch {
+                // Actor already destroyed with a panel rebuild or app exit.
+            }
+        }
+        this._hiddenTrayIcons.clear();
     }
 
     _hideSpacers() {
@@ -1317,7 +1443,7 @@ export default class GlobalMenuExtension extends Extension {
     }
 
     _dropQueuedSources() {
-        for (const source of ['_resyncId', '_indicatorPaddingId', '_menuSyncId', '_powerRetryId', '_overviewRetryId',
+        for (const source of ['_resyncId', '_indicatorPaddingId', '_traySettleId', '_menuSyncId', '_powerRetryId', '_overviewRetryId',
             '_clockHoldId']) {
             if (this[source]) {
                 GLib.source_remove(this[source]);
@@ -1472,6 +1598,7 @@ export default class GlobalMenuExtension extends Extension {
         this._guard('removing status area spacing', () => this._clearPanelGaps());
         this._guard('removing status area padding', () => this._clearIconPadding());
         this._guard('showing panel indicators', () => this._showSpacers());
+        this._guard('showing hidden tray icons', () => this._releaseHiddenTrayIcons(true));
         this._guard('showing the Activities button', () => this._showOverviewButton());
         this._guard('restoring the clock', () => this._restoreClock());
         this._guard('showing the power icon', () => this._showPowerButton());

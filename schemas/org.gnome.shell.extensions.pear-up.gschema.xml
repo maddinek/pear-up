@@ -344,6 +344,12 @@
       <description>Every window of the app, the way Cmd+Q works on macOS. GNOME's own close binding only takes one window. The macOS Window Shortcuts switch puts Super+Q here.</description>
     </key>
 
+    <key name="hidden-tray-icons" type="as">
+      <default>[]</default>
+      <summary>Tray icon names or IDs to hide on the top bar</summary>
+      <description>Case-insensitive substrings matched against AppIndicator and legacy XEmbed tray items (for example "1password" or "steam"), hiding their panel icon while leaving the background process running.</description>
+    </key>
+
     <key name="debug-logging" type="b">
       <default>false</default>
       <summary>Enable verbose error logging to the system journal</summary>

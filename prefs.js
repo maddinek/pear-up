@@ -152,6 +152,11 @@ const BLUR_PANEL_SCHEMA = 'org.gnome.shell.extensions.blur-my-shell.panel';
 const BLUR_POPUP_SCHEMA = 'org.gnome.shell.extensions.blur-my-shell.popup';
 const BLUR_MY_SHELL_URL = 'https://extensions.gnome.org/extension/3193/blur-my-shell/';
 
+const APPINDICATOR_UUID = 'appindicatorsupport@rgcjonas.gmail.com';
+const APPINDICATOR_SCHEMA = 'org.gnome.shell.extensions.appindicator';
+const CLOCK_WEEKDAY_SWITCH_ID = 'clock-weekday';
+const TRAY_MONOCHROME_SWITCH_ID = 'monochrome-tray-icons';
+
 // What the Dock component calls its three looks, as `style-dash-to-dock`:
 // the background it draws over the blur is nothing, white at 58% or a dark
 // grey at 22%, the last two with a hairline border.
@@ -512,6 +517,7 @@ const EXTENSION_SCHEMA_OWNERS = {
     [BLUR_DOCK_SCHEMA]: BLUR_MY_SHELL_UUID,
     [BLUR_PANEL_SCHEMA]: BLUR_MY_SHELL_UUID,
     [BLUR_POPUP_SCHEMA]: BLUR_MY_SHELL_UUID,
+    [APPINDICATOR_SCHEMA]: APPINDICATOR_UUID,
 };
 
 const BUTTON_LAYOUT_LEFT = 'close,minimize,maximize:appmenu';
@@ -4461,6 +4467,64 @@ export default class GlobalMenuPreferences extends ExtensionPreferences {
                 });
             }
         }
+
+        const desktopIface = this._settingsForSchema('org.gnome.desktop.interface');
+        if (this._schemaHasKey(desktopIface, 'clock-show-weekday')) {
+            this._addDisplacingSwitchRow(panelGroup, {
+                id: CLOCK_WEEKDAY_SWITCH_ID,
+                title: 'Show Weekday in Clock',
+                subtitle: 'Adds the abbreviated day name beside the date, as on macOS (e.g. Fri Dec 4)',
+                targets: [
+                    ['org.gnome.desktop.interface', 'clock-show-weekday', GLib.Variant.new_boolean(true)],
+                ],
+            });
+        }
+
+        if (this._extensionInstalled(APPINDICATOR_UUID)) {
+            const appInd = this._settingsForSchema(APPINDICATOR_SCHEMA);
+            if (this._schemaHasKey(appInd, 'icon-saturation') &&
+                this._schemaHasKey(appInd, 'icon-size') &&
+                this._schemaHasKey(appInd, 'icon-opacity')) {
+                this._addDisplacingSwitchRow(panelGroup, {
+                    id: TRAY_MONOCHROME_SWITCH_ID,
+                    title: 'Monochrome Tray Icons',
+                    subtitle: 'Desaturates colourful AppIndicator icons to match symbolic white status icons',
+                    targets: [
+                        [APPINDICATOR_SCHEMA, 'icon-saturation', GLib.Variant.new_double(1.0),
+                            current => current.get_double() >= 0.99],
+                        [APPINDICATOR_SCHEMA, 'icon-size', GLib.Variant.new_int32(16),
+                            current => current.get_int32() === 16],
+                        [APPINDICATOR_SCHEMA, 'icon-opacity', GLib.Variant.new_int32(230),
+                            current => current.get_int32() === 230],
+                    ],
+                });
+            }
+        }
+
+        const hiddenTrayRow = new Adw.ActionRow({
+            title: 'Hidden Tray Icons',
+            subtitle: 'Comma-separated tray apps to hide on the bar while keeping them running',
+        });
+        const formatHiddenTray = list => list.join(', ');
+        const parseHiddenTray = text => [...new Set(
+            text.split(',').map(s => s.trim()).filter(Boolean)
+        )];
+        const hiddenTrayEntry = new Gtk.Entry({
+            text: formatHiddenTray(settings.get_strv('hidden-tray-icons')),
+            placeholder_text: '1Password, Steam',
+            width_chars: 18,
+            valign: Gtk.Align.CENTER,
+        });
+        this._onTextSettled(hiddenTrayEntry,
+            () => settings.set_strv('hidden-tray-icons', parseHiddenTray(hiddenTrayEntry.get_text())));
+        settings.connect('changed::hidden-tray-icons', () => {
+            const wanted = formatHiddenTray(settings.get_strv('hidden-tray-icons'));
+            if (parseHiddenTray(hiddenTrayEntry.get_text()).join(',') !== parseHiddenTray(wanted).join(','))
+                hiddenTrayEntry.set_text(wanted);
+        });
+        hiddenTrayRow.add_suffix(hiddenTrayEntry);
+        hiddenTrayRow.set_activatable_widget(hiddenTrayEntry);
+        panelGroup.add(hiddenTrayRow);
 
         const spacingGroup = new Adw.PreferencesGroup({
             title: 'Status Area Spacing',
