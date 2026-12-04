@@ -40,8 +40,11 @@ export const ELECTRON_SCROLL_APPS = [
     {
         id: '1password',
         name: '1Password',
-        desktops: ['1password.desktop', 'com.onepassword.OnePassword.desktop'],
-        systemDesktops: ['/usr/share/applications/1password.desktop'],
+        desktops: ['com.onepassword.OnePassword.desktop', '1password.desktop'],
+        systemDesktops: [
+            '/usr/share/applications/com.onepassword.OnePassword.desktop',
+            '/usr/share/applications/1password.desktop',
+        ],
         autostarts: ['com.onepassword.OnePassword.desktop'],
         binaries: ['/opt/1Password/1password', '/usr/lib/opt/1Password/1password'],
         x11WmClass: 'com.onepassword.OnePassword',
