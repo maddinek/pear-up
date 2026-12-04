@@ -117,7 +117,8 @@ export async function enableSpeakerEqualizer() {
         throw new Error('Easy Effects already has a different output fallback preset.');
     if (fallbackEnabled === 'false')
         throw new Error('Easy Effects already has output fallback presets disabled.');
-    const needsConfig = fallback !== UNPROCESSED || fallbackEnabled !== 'true';
+    const showTray = getSetting(config, 'showTrayIcon');
+    const needsConfig = fallback !== UNPROCESSED || fallbackEnabled !== 'true' || showTray !== 'false';
 
     const files = [
         [`${data}/output/${PRESET}.json`, equalizerPreset()],
@@ -148,6 +149,7 @@ export async function enableSpeakerEqualizer() {
     if (needsConfig) {
         config.set_boolean('Window', 'outputAutoloadingUsesFallback', true);
         config.set_string('Window', 'outputAutoloadingFallbackPreset', UNPROCESSED);
+        config.set_boolean('Window', 'showTrayIcon', false);
         write(configPath, config.to_data()[0]);
     }
     if (read(autostart) === null) {
