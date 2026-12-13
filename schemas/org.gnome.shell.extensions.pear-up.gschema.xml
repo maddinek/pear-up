@@ -171,6 +171,15 @@
       <summary>Give full-screen windows their own desktops</summary>
       <description>With dynamic workspaces, move a window to a new desktop on the right when it enters full screen. Return it when it leaves full screen. Maximizing stays on the current desktop.</description>
     </key>
+    <key name="green-button-fullscreen" type="b">
+      <default>false</default>
+      <summary>Use the maximize button to enter full screen</summary>
+      <description>With full-screen desktops enabled, a single click on the maximize button opens the window on its own desktop. Double-clicking the title bar still maximizes or restores in place.</description>
+    </key>
+    <key name="pear-up-leave-button-fullscreen" type="as">
+      <default>['F11']</default>
+      <summary>Exit full screen while a window opened with the green button has focus</summary>
+    </key>
     <key name="swipe-toward-desktop" type="b">
       <default>false</default>
       <summary>Swipe right to reach the desktop on the right</summary>

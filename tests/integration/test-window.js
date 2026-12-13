@@ -49,6 +49,9 @@ application.connect('activate', app => {
 });
 
 function present(app) {
+    // Some GNOME test images show only the close button by default.
+    if (GLib.getenv('PEAR_UP_REPORT_BUTTON'))
+        Gtk.Settings.get_default().gtk_decoration_layout = 'close,minimize,maximize:';
     const window = new Gtk.ApplicationWindow({
         application: app,
         title: 'Pear Up Test Window',
@@ -57,6 +60,28 @@ function present(app) {
     });
     window.set_child(new Gtk.Label({ label: 'Pear Up test window' }));
     window.present();
+
+    // Let the test click GTK's real maximize button, whichever side and
+    // size the theme uses. Report its centre relative to the window frame.
+    if (GLib.getenv('PEAR_UP_REPORT_BUTTON')) {
+        GLib.timeout_add(GLib.PRIORITY_DEFAULT, 300, () => {
+            const findButton = widget => {
+                if (widget.has_css_class('maximize')) {
+                    const [ok, rect] = widget.compute_bounds(window);
+                    if (ok)
+                        return [rect.get_x() + rect.get_width() / 2, rect.get_y() + rect.get_height() / 2];
+                }
+                for (let child = widget.get_first_child(); child; child = child.get_next_sibling()) {
+                    const button = findButton(child);
+                    if (button)
+                        return button;
+                }
+                return null;
+            };
+            print(JSON.stringify(findButton(window)));
+            return GLib.SOURCE_REMOVE;
+        });
+    }
 
     // Long enough for the assertions to run against it, then gone.
     GLib.timeout_add_seconds(GLib.PRIORITY_DEFAULT, Number(lifetime) || 90, () => {

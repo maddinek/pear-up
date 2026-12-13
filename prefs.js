@@ -1174,7 +1174,17 @@ export default class GlobalMenuPreferences extends ExtensionPreferences {
         });
         fullscreenRow.set_subtitle_lines(0);
         fullscreenGroup.add(fullscreenRow);
-        this.getSettings().bind('fullscreen-desktops', fullscreenRow, 'active', Gio.SettingsBindFlags.DEFAULT);
+        const settings = this.getSettings();
+        settings.bind('fullscreen-desktops', fullscreenRow, 'active', Gio.SettingsBindFlags.DEFAULT);
+        const greenButton = new Adw.SwitchRow({
+            title: 'Green Button Enters Full Screen',
+            subtitle: 'Click the maximize button to enter full screen. Press F11 to exit. ' +
+                'Double-click the title bar to maximize or restore in place.',
+        });
+        greenButton.set_subtitle_lines(0);
+        fullscreenGroup.add(greenButton);
+        settings.bind('green-button-fullscreen', greenButton, 'active', Gio.SettingsBindFlags.DEFAULT);
+        settings.bind('fullscreen-desktops', greenButton, 'sensitive', Gio.SettingsBindFlags.GET);
 
         this._buildWindowAnimationGroup(page);
         this._buildRoundedCornersGroup(page);

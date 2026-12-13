@@ -1611,14 +1611,28 @@ for (const [TITLE, KEY] of [
     const pearUp = preferences.getSettings();
     const problemsBefore = problems.length;
     const expect = windowsExpecter(TITLE);
-    const row = windowsSwitch(windowsPageOf(new Preferences(metadata)), TITLE);
+    const page = windowsPageOf(new Preferences(metadata));
+    const row = windowsSwitch(page, TITLE);
     if (!row) {
         problems.push(`the Windows page has no "${TITLE}" switch`);
     } else {
         expect('the default', pearUp.get_default_value(KEY).unpack(), false);
         expect('the switch at first', row.active, false);
+        const green = KEY === 'fullscreen-desktops'
+            ? windowsSwitch(page, 'Green Button Enters Full Screen') : null;
+        if (KEY === 'fullscreen-desktops') {
+            expect('the green button default', green?.active, false);
+            expect('the button without fullscreen desktops', green?.sensitive, false);
+        }
         row.active = true;
         expect(`${KEY} after switching on`, pearUp.get_boolean(KEY), true);
+        if (green) {
+            expect('the button with fullscreen desktops', green.sensitive, true);
+            green.active = true;
+            expect('the green button setting', pearUp.get_boolean('green-button-fullscreen'), true);
+            pearUp.reset('green-button-fullscreen');
+            expect('the green button after reset', green.active, false);
+        }
         pearUp.set_boolean(KEY, false);
         expect('the switch after an outside change', row.active, false);
     }

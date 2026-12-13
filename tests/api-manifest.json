@@ -21,6 +21,8 @@
       "KEY_Escape",
       "KEY_space",
       "EventType",
+      "BUTTON_PRIMARY",
+      "get_current_event",
       "ModifierType",
       "KEY_Control_L",
       "KEY_Shift_L",
@@ -43,6 +45,8 @@
     ],
     "Meta": [
       "WindowType",
+      "SizeChange",
+      "KeyBindingAction",
       "prefs_get_dynamic_workspaces",
       "MaximizeFlags",
       "KeyBindingFlags"
@@ -149,6 +153,8 @@
       "showing_on_its_workspace",
       "located_on_workspace",
       "is_fullscreen",
+      "make_fullscreen",
+      "unmake_fullscreen",
       "get_workspace",
       "change_workspace",
       "is_on_all_workspaces",
@@ -160,6 +166,8 @@
       "is_skip_taskbar",
       "has_focus"
     ],
+    "Meta.Display": ["get_focus_window"],
+    "Clutter.Event": ["type", "get_button", "get_coords"],
     "Meta.WorkspaceManager": [
       "get_active_workspace",
       "get_workspace_by_index",
@@ -263,6 +271,7 @@
     "Meta.Window": [
       "minimized",
       "fullscreen",
+      "user_time",
       "on_all_workspaces"
     ],
     "Meta.WorkspaceManager": ["n_workspaces"],

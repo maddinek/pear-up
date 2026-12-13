@@ -2457,6 +2457,10 @@ export default class TestHookExtension extends Extension {
 
     GetWorkspaceState() {
         const manager = global.workspace_manager;
+        const frame = window => {
+            const { x, y, width, height } = window.get_frame_rect();
+            return [x, y, width, height];
+        };
         const strip = Main.overview._overview?.controls?._thumbnailsBox ?? null;
         const source = (proto, name) => proto?.[name]?.toString() ?? '';
         return JSON.stringify({
@@ -2467,6 +2471,7 @@ export default class TestHookExtension extends Extension {
                 .map(w => ({
                     app: w.get_wm_class(),
                     desktop: w.get_workspace()?.index(),
+                    frame: frame(w),
                     focused: w.has_focus(),
                     fullscreen: w.is_fullscreen(),
                     maximized: w.is_maximized?.() ?? w.get_maximized() === Meta.MaximizeFlags.BOTH,

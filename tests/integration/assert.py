@@ -13,6 +13,7 @@ Glass can enable, so there is no other way in.
 import json
 import math
 import os
+import select
 import subprocess
 import sys
 
@@ -2077,27 +2078,59 @@ def swipe_directions():
     }
 
 
-def check_fullscreen_desktops():
+def check_fullscreen_desktops(button):
     """Run on a desktop with a single test window, so its home would disappear."""
     key = "fullscreen-desktops"
 
-    def transition(action):
-        hook("SetWindowsState", (TEST_WINDOW_CLASS, action), "(ss)")
+    def transition(action=None):
+        if action:
+            hook("SetWindowsState", (TEST_WINDOW_CLASS, action), "(ss)")
         GLib.usleep(600 * 1000)
         settle()
         current = workspace_state()
         window = next(w for w in current["windows"] if w["app"] == TEST_WINDOW_CLASS)
         return current["active"], window
 
+    def click(frame, offset, count=1):
+        point = (frame[0] + offset[0], frame[1] + offset[1])
+        hook("MovePointer", point, "(dd)")
+        GLib.usleep(80 * 1000)
+        for _ in range(count):
+            hook("ClickAt", point, "(dd)")
+            GLib.usleep(80 * 1000)
+        return transition()
+
     home = workspace_state()["active"]
     try:
         pear_up_setting(key, "true")
+        pear_up_setting("green-button-fullscreen", "true")
         GLib.usleep(200 * 1000)
         active, maximized = transition("maximize")
         _, restored = transition("unmaximize")
         check("maximize and restore both stay on the original desktop",
               maximized["maximized"] and not restored["maximized"]
               and active == home == maximized["desktop"] == restored["desktop"])
+        if check("GTK exposes a maximize button", button):
+            frame = restored["frame"]
+            active, full = click(frame, button)
+            check("a single green button click puts the window on its own desktop",
+                  full["fullscreen"] and active == full["desktop"] == home + 1)
+            hook("PressKeys", (["F11"],), "(as)")
+            active, back = transition()
+            check("F11 returns to the original desktop and frame",
+                  not back["fullscreen"] and back["frame"] == frame and active == home)
+            active, large = click(frame, (frame[2] / 2, 20), 2)
+            wide = large["frame"]
+            _, small = click(wide, (wide[2] / 2, 20), 2)
+            check("double-clicking the title bar maximizes and restores in place",
+                  active == large["desktop"] == small["desktop"] == home and large["maximized"]
+                  and not large["fullscreen"] and not small["maximized"] and small["frame"] == frame)
+            pear_up_setting("green-button-fullscreen", "false")
+            GLib.usleep(200 * 1000)
+            active, normal = click(frame, button)
+            check("switching off only the green button restores the ordinary maximize action",
+                  active == home and normal["maximized"] and not normal["fullscreen"])
+            transition("unmaximize")
         active, full = transition("fullscreen")
         check("full screen has its own focused desktop immediately to the right",
               active == full["desktop"] == home + 1 and full["focused"] and full["fullscreen"])
@@ -2117,6 +2150,7 @@ def check_fullscreen_desktops():
         check("with the switch off, full screen stays in place",
               active == full["desktop"] == home and full["fullscreen"])
     finally:
+        pear_up_gsettings("reset", "org.gnome.shell.extensions.pear-up", "green-button-fullscreen")
         pear_up_gsettings("reset", "org.gnome.shell.extensions.pear-up", key)
         transition("unfullscreen")
 
@@ -2132,14 +2166,16 @@ try:
     pear_up_setting("spaces-spring", "false")
     GLib.usleep(400 * 1000)
     direction_window = subprocess.Popen(["gjs", "-m", "/src/tests/integration/test-window.js"],
-                                        stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+                                        env={**os.environ, "PEAR_UP_REPORT_BUTTON": "1"},
+                                        stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
     for _ in range(20):
         GLib.usleep(500 * 1000)
         if test_windows() >= 1:
             break
     hook("FocusFirstWindow")
     GLib.usleep(800 * 1000)
-    check_fullscreen_desktops()
+    ready, _, _ = select.select([direction_window.stdout], [], [], 2)
+    check_fullscreen_desktops(json.loads(direction_window.stdout.readline()) if ready else None)
     recorded = json.loads(hook("RecordGestures"))
     names = {g["name"] for g in recorded["gestures"]}
     check("off by default, every swipe gesture has the shell's own touchpad settings",

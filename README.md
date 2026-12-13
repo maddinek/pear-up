@@ -128,10 +128,20 @@ steps aside, as that theme moves the buttons itself.
 
 **Windows ▸ Full Screen on Its Own Desktop** gives a focused window a desktop immediately to the
 right when it enters full screen (often F11). You can swipe back to the original desktop even if it is
-empty. Exiting full screen returns the window to that desktop, unless you moved it yourself. Turning
-the switch off returns the windows while keeping them full screen. Maximizing stays in place, including
-the usual title-bar double-click to maximize or restore. This option starts off and uses GNOME’s
-dynamic workspaces. Windows shown on all desktops stay where they are.
+empty. Exiting full screen returns the window to that desktop, unless you moved it yourself.
+This option starts off and uses GNOME’s dynamic workspaces. Windows shown on all desktops stay
+where they are.
+
+With **Green Button Enters Full Screen** enabled in the same group, click the maximize button
+once to enter full screen. Press **F11** to return to the previous desktop and window size.
+Double-clicking the title bar still maximizes or restores in place. Pear Up only handles F11
+while a window that entered full screen this way has focus. The switch starts off. It works
+when the app requests a standard maximize or restore after a click near a top corner.
+Apps that resize their windows directly may keep their own behavior.
+
+Turning off **Full Screen on Its Own Desktop** brings windows home. Windows that entered
+full screen through the green button return to their previous size. Windows that entered
+full screen through the app stay full screen.
 
 **macOS type, accent, icons and cursor.** One switch sets the interface, document and window-title
 fonts to Adwaita Sans — GNOME's own fork of Inter, shipped from GNOME 48, or Inter itself where that
