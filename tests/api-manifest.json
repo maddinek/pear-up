@@ -43,6 +43,7 @@
     ],
     "Meta": [
       "WindowType",
+      "prefs_get_dynamic_workspaces",
       "MaximizeFlags",
       "KeyBindingFlags"
     ],
@@ -147,11 +148,29 @@
       "get_id",
       "showing_on_its_workspace",
       "located_on_workspace",
+      "is_fullscreen",
+      "get_workspace",
+      "change_workspace",
+      "is_on_all_workspaces",
+      "is_override_redirect",
+      "get_transient_for",
       "get_frame_rect",
       "unmaximize",
       "maximize",
       "is_skip_taskbar",
       "has_focus"
+    ],
+    "Meta.WorkspaceManager": [
+      "get_active_workspace",
+      "get_workspace_by_index",
+      "append_new_workspace",
+      "reorder_workspace"
+    ],
+    "Meta.Workspace": [
+      "index",
+      "list_windows",
+      "activate",
+      "activate_with_focus"
     ],
     "Clutter.VirtualInputDevice": [
       "notify_keyval"
@@ -243,8 +262,10 @@
     "comment": "GObject properties the code reads directly; accessors live on the prototype.",
     "Meta.Window": [
       "minimized",
+      "fullscreen",
       "on_all_workspaces"
     ],
+    "Meta.WorkspaceManager": ["n_workspaces"],
     "Clutter.Actor": [
       "mapped",
       "opacity",
@@ -336,6 +357,8 @@
     "popModal",
     "uiGroup",
     "get_window_actors",
+    "keepWorkspaceAlive",
+    "_keepAliveId",
     "set_cursor",
     "captured-event",
     "findIndexForActor",

@@ -166,6 +166,16 @@
       <summary>Switch desktops on a spring, with a rubber band at the ends</summary>
       <description>As Spaces move on macOS: a keyboard switch, and the slide after a three- or four-finger swipe, land softly in about 0.4 seconds; pulled past the first or last desktop they stretch and spring back, and the switch shortcut there gives a small bump. With dynamic workspaces the last desktop is the empty one GNOME keeps.</description>
     </key>
+    <key name="fullscreen-desktops" type="b">
+      <default>false</default>
+      <summary>Give full-screen windows their own desktops</summary>
+      <description>With dynamic workspaces, move a window to a new desktop on the right when it enters full screen. Return it when it leaves full screen. Maximizing stays on the current desktop.</description>
+    </key>
+    <key name="swipe-toward-desktop" type="b">
+      <default>false</default>
+      <summary>Swipe right to reach the desktop on the right</summary>
+      <description>Override horizontal desktop swipes on the desktop and in the overview. Vertical gestures and two-finger scrolling keep their own directions.</description>
+    </key>
     <key name="macos-gesture-direction" type="b">
       <default>false</default>
       <summary>Swipe the desktops with the fingers, whatever the scrolling direction</summary>

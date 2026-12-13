@@ -14,6 +14,12 @@ it back when they are switched off.
 
 ### Added
 
+- **Full Screen on Its Own Desktop** in Windows gives each full-screen window a dynamic
+  workspace to the right and brings it back on exit. Maximizing stays on the current desktop.
+- **Swipe Right to Go Right** in Keyboard ▸ Trackpad lets three-finger desktop swipes follow
+  the direction you want to go. It works independently of macOS Swipe Gestures and leaves
+  swipe-up for the overview and two-finger scrolling unchanged. Both new options start off.
+
 - **Automatic Electron smooth-scrolling & Firefox multiplier reconciliation**
   (`electronScroll.js`, `prefs.js`, `selfHeal.js`, `scripts/pear-up-doctor.sh`).
   Smooth Browser & Electron Scrolling now probes installed Electron binaries

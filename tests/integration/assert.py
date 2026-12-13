@@ -2001,7 +2001,7 @@ except OSError as exc:
     print(f"  note: the shell's log could not be read ({exc})")
 
 # ------------------------------------------------- swipe direction like macOS
-# Swipe Between Desktops Like macOS (macos-gesture-direction). GNOME turns its
+# macOS Swipe Gestures (macos-gesture-direction). GNOME turns its
 # three-finger swipes round with Natural Scrolling off; macOS never does. Each
 # swipe goes through the gesture's own event handler, as the touchpad feeds it,
 # with Natural Scrolling on and off: fingers to the left should bring in the
@@ -2053,7 +2053,52 @@ def swipe_directions():
     }
 
 
+def check_fullscreen_desktops():
+    """Run on a desktop with a single test window, so its home would disappear."""
+    key = "fullscreen-desktops"
+
+    def transition(action):
+        hook("SetWindowsState", (TEST_WINDOW_CLASS, action), "(ss)")
+        GLib.usleep(600 * 1000)
+        settle()
+        current = workspace_state()
+        window = next(w for w in current["windows"] if w["app"] == TEST_WINDOW_CLASS)
+        return current["active"], window
+
+    home = workspace_state()["active"]
+    try:
+        pear_up_setting(key, "true")
+        GLib.usleep(200 * 1000)
+        active, maximized = transition("maximize")
+        _, restored = transition("unmaximize")
+        check("maximize and restore both stay on the original desktop",
+              maximized["maximized"] and not restored["maximized"]
+              and active == home == maximized["desktop"] == restored["desktop"])
+        active, full = transition("fullscreen")
+        check("full screen has its own focused desktop immediately to the right",
+              active == full["desktop"] == home + 1 and full["focused"] and full["fullscreen"])
+        active, back = transition("unfullscreen")
+        check("leaving full screen brings the window home and restores focus",
+              active == back["desktop"] == home and back["focused"] and not back["fullscreen"])
+        transition("fullscreen")
+        pear_up_setting(key, "false")
+        GLib.usleep(600 * 1000)
+        settle()
+        back = workspace_state()
+        check("switching off returns the window without leaving full screen",
+              back["active"] == home and any(w["app"] == TEST_WINDOW_CLASS and w["desktop"] == home
+                                             and w["fullscreen"] for w in back["windows"]))
+        transition("unfullscreen")
+        active, full = transition("fullscreen")
+        check("with the switch off, full screen stays in place",
+              active == full["desktop"] == home and full["fullscreen"])
+    finally:
+        pear_up_gsettings("reset", "org.gnome.shell.extensions.pear-up", key)
+        transition("unfullscreen")
+
+
 GESTURE_KEY = "macos-gesture-direction"
+TOWARD_KEY = "swipe-toward-desktop"
 print()
 print("  swipe direction:")
 natural_before = touchpad_natural()
@@ -2070,6 +2115,7 @@ try:
             break
     hook("FocusFirstWindow")
     GLib.usleep(800 * 1000)
+    check_fullscreen_desktops()
     recorded = json.loads(hook("RecordGestures"))
     names = {g["name"] for g in recorded["gestures"]}
     check("off by default, every swipe gesture has the shell's own touchpad settings",
@@ -2102,6 +2148,18 @@ try:
               and all(g["reads"] and not g["shells"] for g in state["gestures"]),
               f"setting {touchpad_natural()}, gestures read "
               f"{[(g['name'], g['reads'], g['shells']) for g in state['gestures']]}")
+
+        pear_up_setting(TOWARD_KEY, "true")
+        GLib.usleep(200 * 1000)
+        feed_swipe("desktops", 60, 0, 4)
+        right = settle()
+        feed_swipe("desktops", -60, 0, 4)
+        left = settle()
+        up = feed_swipe("overview", 0, -16)
+        check(f"swiping right goes right, left goes left, and up still opens the overview (natural={natural})",
+              right["active"] == 1 and left["active"] == 0 and overview_closed()
+              and max(up["progress"] or [0]) > 0.1 and touchpad_natural() == natural)
+        pear_up_setting(TOWARD_KEY, "false")
 
     # With Springy Desktop Switching, which wraps the same tracker's methods:
     # a quick swipe left with Natural Scrolling off lands on the next desktop.
@@ -2173,9 +2231,10 @@ try:
     check("switched on and off repeatedly, it leaves every gesture as the shell made it",
           all(g["shells"] for g in final["gestures"] if g["recorded"]),
           f"{[(g['name'], g['shells']) for g in final['gestures']]}")
-except (GLib.Error, FileNotFoundError, KeyError, TypeError, ValueError) as exc:
+except (GLib.Error, FileNotFoundError, KeyError, TypeError, ValueError, StopIteration) as exc:
     check("the swipe direction could be exercised", False, str(exc).splitlines()[0])
 finally:
+    pear_up_setting(TOWARD_KEY, "false")
     pear_up_setting(GESTURE_KEY, "false")
     pear_up_setting("spaces-spring", "false")
     touchpad_natural(natural_before)

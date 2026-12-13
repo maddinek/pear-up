@@ -43,6 +43,7 @@ EXTRA_SOURCES=(
     electronScroll.js
     selfHeal.js
     spacesSpring.js
+    fullscreenDesktops.js
     gestureDirection.js
     overviewSwipeGuard.js
     screenshotThumbnail.js

@@ -1603,17 +1603,17 @@ if (!smokeConfig || smokeConfig !== GLib.get_user_config_dir() ||
         print('  small window buttons: the block goes in and out of both files, touching nothing else');
 }
 
-// Opening and closing like macOS is Pear Up's own key, off by default, and the
-// switch writes it and follows it.
-{
+// Both switches are opt-in. Confirm that each writes and follows its own key.
+for (const [TITLE, KEY] of [
+    ['Open and Close Like macOS', 'macos-window-animations'],
+    ['Full Screen on Its Own Desktop', 'fullscreen-desktops'],
+]) {
     const pearUp = preferences.getSettings();
     const problemsBefore = problems.length;
-    const expect = windowsExpecter('window animations');
-    const TITLE = 'Open and Close Like macOS';
-    const KEY = 'macos-window-animations';
+    const expect = windowsExpecter(TITLE);
     const row = windowsSwitch(windowsPageOf(new Preferences(metadata)), TITLE);
     if (!row) {
-        problems.push(`window animations: the Windows page has no "${TITLE}" switch`);
+        problems.push(`the Windows page has no "${TITLE}" switch`);
     } else {
         expect('the default', pearUp.get_default_value(KEY).unpack(), false);
         expect('the switch at first', row.active, false);
@@ -1624,7 +1624,7 @@ if (!smokeConfig || smokeConfig !== GLib.get_user_config_dir() ||
     }
     pearUp.reset(KEY);
     if (problems.length === problemsBefore)
-        print('  window animations: off by default, the switch writes and follows its key');
+        print(`  ${TITLE} is off by default, the switch writes and follows its key`);
 }
 
 // The extensions the Windows page drives, installed or not. Whether they are is
@@ -3463,7 +3463,7 @@ if (!smokeConfig || smokeConfig !== GLib.get_user_config_dir() ||
             'and leaves Adwaita for Steam alone');
 }
 
-// Swipe Between Desktops Like macOS, in the Trackpad group of the Keyboard
+// macOS Swipe Gestures, in the Trackpad group of the Keyboard
 // page: off by default, writes its key, follows it, and leaves the touchpad's
 // own Natural Scrolling alone — that is content scrolling's, not this.
 {
@@ -3471,7 +3471,7 @@ if (!smokeConfig || smokeConfig !== GLib.get_user_config_dir() ||
     const touchpad = preferences._settingsForSchema('org.gnome.desktop.peripherals.touchpad');
     const page = pages.find(candidate => candidate.title === 'Keyboard');
     const problemsBefore = problems.length;
-    const title = 'Swipe Between Desktops Like macOS';
+    const title = 'macOS Swipe Gestures';
     const expect = (label, got, wanted) => {
         if (got !== wanted)
             problems.push(`gesture direction: ${label} is ${got}, expected ${wanted}`);
@@ -3489,6 +3489,15 @@ if (!smokeConfig || smokeConfig !== GLib.get_user_config_dir() ||
         const natural = touchpad.get_boolean('natural-scroll');
         row.active = true;
         expect('macos-gesture-direction after switching on', settings.get_boolean('macos-gesture-direction'), true);
+        const toward = windowsSwitch(page, 'Swipe Right to Go Right');
+        expect('swipe toward the desktop at first', toward?.active, false);
+        if (toward) {
+            toward.active = true;
+            expect('the horizontal override', settings.get_boolean('swipe-toward-desktop'), true);
+            expect('macOS swipes still on', settings.get_boolean('macos-gesture-direction'), true);
+            settings.reset('swipe-toward-desktop');
+            expect('the horizontal override after reset', toward.active, false);
+        }
         expect('natural-scroll after switching on', touchpad.get_boolean('natural-scroll'), natural);
         settings.set_boolean('macos-gesture-direction', false);
         expect(`"${title}" after an outside change`, row.active, false);

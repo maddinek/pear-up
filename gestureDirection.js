@@ -12,8 +12,9 @@
 // Each of the shell's swipe trackers reads that setting through its touchpad
 // gesture's own _touchpadSettings, at every update, to decide whether to turn
 // the fingers' movement round. While this is on, that one member of the
-// gestures named below answers Natural Scrolling with on and passes everything
-// else to the real settings. The setting itself is not touched, so content
+// gestures named below answers Natural Scrolling with on. Swipe Right to Go
+// Right independently forces it off just for the two desktop trackers, even
+// when macOS gestures are enabled. The setting itself is not touched, so content
 // scrolling, the overview's two-finger scroll and every app keep it. Off, each
 // gesture gets its own settings back.
 //
@@ -30,7 +31,7 @@
 // GNOME internals this depends on, listed in tests/api-manifest.json too:
 //   - SwipeTracker's _touchpadGesture, a TouchpadSwipeGesture, and that
 //     gesture's _touchpadSettings, read with get_boolean('natural-scroll') in
-//     its event handler on GNOME 45 to 50
+//     its event handler on GNOME 45 to 51
 //   - the trackers at Main.wm._workspaceAnimation._swipeTracker,
 //     Main.overview._swipeTracker, and on Main.overview._overview.controls its
 //     _workspacesDisplay._swipeTracker, _appDisplay._swipeTracker and each of
@@ -38,22 +39,22 @@
 //     'view-loaded' signal
 import * as Main from 'resource:///org/gnome/shell/ui/main.js';
 
-export const GESTURE_DIRECTION_KEY = 'macos-gesture-direction';
+const MACOS = 'macos-gesture-direction';
+const TOWARD = 'swipe-toward-desktop';
+export const GESTURE_DIRECTION_KEYS = [MACOS, TOWARD];
 
 const NATURAL = 'natural-scroll';
 
 // One line per shell session, not one per unlock.
 const told = new Set();
 
-// The real settings, with Natural Scrolling always on while state.on is.
-// Everything else is the real object's, called on it. Off, it is the real
-// settings through and through: something that took the gesture's settings
-// over since keeps this one beneath theirs, and it must not go on answering on.
-function followingFingers(real, state) {
+// A later extension may wrap our proxy. Once disabled, even such a reference
+// must forward every read to the original settings.
+function withDirection(real, state) {
     return new Proxy(real, {
         get(target, name) {
             if (name === 'get_boolean')
-                return key => (state.on && key === NATURAL) || target.get_boolean(key);
+                return key => state.on && key === NATURAL ? state.natural : target.get_boolean(key);
             const value = target[name];
             return typeof value === 'function' ? value.bind(target) : value;
         },
@@ -74,7 +75,9 @@ export class GestureDirection {
         if (!this._settings)
             return;
 
-        if (this._settings.get_boolean(GESTURE_DIRECTION_KEY))
+        this._follow = this._settings.get_boolean(MACOS);
+        this._toward = this._settings.get_boolean(TOWARD);
+        if (this._follow || this._toward)
             this._guard('turning the swipes the macOS way', () => this._enable());
         else
             this._guard('giving the swipes back their direction', () => this._disable());
@@ -133,6 +136,10 @@ export class GestureDirection {
         let missing = 0;
         const current = new Set();
         for (const [name, tracker] of this._trackers()) {
+            const toward = this._toward && (name === 'desktops' || name === 'overview desktops');
+            if (!toward && !this._follow)
+                continue;
+
             const gesture = tracker?._touchpadGesture;
             if (gesture)
                 current.add(gesture);
@@ -142,10 +149,13 @@ export class GestureDirection {
                     missing++;
                 continue;
             }
-            if (this._patched.has(gesture))
+            const existing = this._patched.get(gesture);
+            if (existing) {
+                existing.state.natural = !toward;
                 continue;
-            const state = { on: true };
-            const shim = followingFingers(real, state);
+            }
+            const state = { on: true, natural: !toward };
+            const shim = withDirection(real, state);
             gesture._touchpadSettings = shim;
             this._patched.set(gesture, { name, real, shim, state });
         }

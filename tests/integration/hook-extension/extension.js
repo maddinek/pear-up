@@ -1355,8 +1355,7 @@ export default class TestHookExtension extends Extension {
         return windows.length;
     }
 
-    // Minimizes, unminimizes, maximizes or unmaximizes the windows of a class,
-    // which the shell animates with ease()s of their own.
+    // Exercise the real Mutter transitions, including fullscreen vs maximize.
     SetWindowsState(wmClass, state) {
         const windows = global.display.list_all_windows()
             .filter(window => window.get_wm_class() === wmClass);
@@ -1365,14 +1364,17 @@ export default class TestHookExtension extends Extension {
                 window.minimize();
             } else if (state === 'unminimize') {
                 window.unminimize();
+            } else if (state === 'fullscreen') {
+                window.make_fullscreen();
+            } else if (state === 'unfullscreen') {
+                window.unmake_fullscreen();
             } else {
                 // mutter 49 dropped the flags these took.
                 const method = state === 'maximize' ? 'maximize' : 'unmaximize';
-                try {
+                if (window[method].length > 0)
                     window[method](Meta.MaximizeFlags.BOTH);
-                } catch {
+                else
                     window[method]();
-                }
             }
         }
         return windows.length;
@@ -2455,6 +2457,15 @@ export default class TestHookExtension extends Extension {
         return JSON.stringify({
             active: manager.get_active_workspace_index(),
             count: manager.n_workspaces,
+            windows: global.get_window_actors().map(actor => actor.meta_window)
+                .filter(w => w?.get_window_type() === Meta.WindowType.NORMAL)
+                .map(w => ({
+                    app: w.get_wm_class(),
+                    desktop: w.get_workspace()?.index(),
+                    focused: w.has_focus(),
+                    fullscreen: w.is_fullscreen(),
+                    maximized: w.is_maximized?.() ?? w.get_maximized() === Meta.MaximizeFlags.BOTH,
+                })),
             popup: !!Main.wm._workspaceSwitcherPopup ||
                 Main.layoutManager.uiGroup.get_children()
                     .some(actor => actor instanceof WorkspaceSwitcherPopup.WorkspaceSwitcherPopup),

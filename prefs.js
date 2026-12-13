@@ -1161,6 +1161,17 @@ export default class GlobalMenuPreferences extends ExtensionPreferences {
         if (maximizeRow)
             page.add(openingGroup);
 
+        const fullscreenGroup = new Adw.PreferencesGroup({ title: 'Full Screen' });
+        page.add(fullscreenGroup);
+        const fullscreenRow = new Adw.SwitchRow({
+            title: 'Full Screen on Its Own Desktop',
+            subtitle: 'Move a window to a new desktop on the right and bring it back when you exit full screen. ' +
+                'Maximizing stays on this desktop. Requires dynamic workspaces.',
+        });
+        fullscreenRow.set_subtitle_lines(0);
+        fullscreenGroup.add(fullscreenRow);
+        this.getSettings().bind('fullscreen-desktops', fullscreenRow, 'active', Gio.SettingsBindFlags.DEFAULT);
+
         this._buildWindowAnimationGroup(page);
         this._buildRoundedCornersGroup(page);
         this._buildGenieGroup(page);
@@ -2216,14 +2227,22 @@ export default class GlobalMenuPreferences extends ExtensionPreferences {
     // Natural Scrolling off, macOS never does. Applied by the shell side at once.
     _buildGestureDirectionRow(group, settings) {
         const row = new Adw.SwitchRow({
-            title: 'Swipe Between Desktops Like macOS',
-            subtitle: 'Three fingers move the desktops with them, whatever the scrolling direction: left brings ' +
-                'in the desktop on the right, up opens the overview, down goes back. GNOME turns them round ' +
-                'when Natural Scrolling is off',
+            title: 'macOS Swipe Gestures',
+            subtitle: 'Swipe up for the overview and down to return, even with Natural Scrolling off. ' +
+                'Swipe left for the desktop on the right unless you change the direction below.',
         });
         row.set_subtitle_lines(0);
         group.add(row);
         settings.bind('macos-gesture-direction', row, 'active', Gio.SettingsBindFlags.DEFAULT);
+
+        const toward = new Adw.SwitchRow({
+            title: 'Swipe Right to Go Right',
+            subtitle: 'Swipe right with three fingers for the desktop on the right and left for the one on the left. ' +
+                'Vertical gestures and two-finger scrolling stay the same.',
+        });
+        toward.set_subtitle_lines(0);
+        group.add(toward);
+        settings.bind('swipe-toward-desktop', toward, 'active', Gio.SettingsBindFlags.DEFAULT);
         return row;
     }
 

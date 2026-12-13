@@ -88,10 +88,13 @@ undersized hibernate swap, or low disk space. Enabling **Auto-Heal Across GNOME 
 user systemd oneshot (`~/.config/systemd/user/pear-up-health.service`) that runs
 `scripts/pear-up-doctor.sh` at graphical login so helper extensions can auto-upgrade on the very first
 boot into a new GNOME major release.
-**Swipe Between Desktops Like macOS**, in Keyboard ▸ Trackpad and off by default, makes the three-finger
-swipes follow the fingers even with Natural Scrolling off, which GNOME otherwise turns round: left brings
-in the desktop on the right, up opens the overview, down goes back. Two-finger scrolling keeps its own
-direction.
+
+**Keyboard ▸ Trackpad** offers two independent switches for three-finger swipes. **macOS Swipe Gestures**
+makes a swipe up open the overview and a swipe down return, even with Natural Scrolling off. By default
+with this option, swiping left reveals the desktop on the right. Turn on **Swipe Right to Go Right**
+to swipe toward the desktop you want, both on the desktop and in the overview. This takes precedence
+for horizontal desktop swipes only. Both switches start off and leave two-finger scrolling alone.
+
 [Just Perfection](https://extensions.gnome.org/extension/3843/just-perfection/) is no longer needed
 for the macOS layout: none of this wants it, and neither does Dash to Dock's own switch for starting
 without the overview. Left installed at its defaults, Just Perfection does not get in the way.
@@ -122,6 +125,13 @@ client stylesheets, keeping the originals beside them, so its buttons follow the
 next start. A Steam update undoes it and Pear Up patches it again; switching it off gives Steam its own
 files back. Where [Adwaita for Steam](https://github.com/tkashkin/Adwaita-for-Steam) is installed the row
 steps aside, as that theme moves the buttons itself.
+
+**Windows ▸ Full Screen on Its Own Desktop** gives a focused window a desktop immediately to the
+right when it enters full screen (often F11). You can swipe back to the original desktop even if it is
+empty. Exiting full screen returns the window to that desktop, unless you moved it yourself. Turning
+the switch off returns the windows while keeping them full screen. Maximizing stays in place, including
+the usual title-bar double-click to maximize or restore. This option starts off and uses GNOME’s
+dynamic workspaces. Windows shown on all desktops stay where they are.
 
 **macOS type, accent, icons and cursor.** One switch sets the interface, document and window-title
 fonts to Adwaita Sans — GNOME's own fork of Inter, shipped from GNOME 48, or Inter itself where that

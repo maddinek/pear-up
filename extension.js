@@ -14,7 +14,8 @@ import { SmoothBrightness, SMOOTH_BRIGHTNESS_KEY } from './smoothBrightness.js';
 import { BatteryRefreshRate, BATTERY_60HZ_KEY } from './batteryRefreshRate.js';
 import { SelfHeal, SELF_HEAL_KEY } from './selfHeal.js';
 import { SpacesSpring, SPACES_SPRING_KEY } from './spacesSpring.js';
-import { GestureDirection, GESTURE_DIRECTION_KEY } from './gestureDirection.js';
+import { GestureDirection, GESTURE_DIRECTION_KEYS } from './gestureDirection.js';
+import { FullscreenDesktops, FULLSCREEN_DESKTOPS_KEY } from './fullscreenDesktops.js';
 import { OverviewSwipeGuard } from './overviewSwipeGuard.js';
 import { ScreenshotThumbnail, SCREENSHOT_THUMBNAIL_KEY } from './screenshotThumbnail.js';
 import { ScreenshotWindowPicker } from './screenshotWindowPicker.js';
@@ -112,6 +113,7 @@ export default class GlobalMenuExtension extends Extension {
         this._batteryRefreshRate = null;
         this._selfHeal = null;
         this._spacesSpring = null;
+        this._fullscreenDesktops = null;
         this._gestureDirection = null;
         this._overviewSwipeGuard = null;
         this._screenshotThumbnail = null;
@@ -230,7 +232,9 @@ export default class GlobalMenuExtension extends Extension {
                 this._selfHeal?.sync();
             else if (key === SPACES_SPRING_KEY)
                 this._spacesSpring?.sync();
-            else if (key === GESTURE_DIRECTION_KEY)
+            else if (key === FULLSCREEN_DESKTOPS_KEY)
+                this._guard('updating fullscreen desktops', () => this._fullscreenDesktops?.sync());
+            else if (GESTURE_DIRECTION_KEYS.includes(key))
                 this._gestureDirection?.sync();
             else if (key === SCREENSHOT_THUMBNAIL_KEY)
                 this._guard('updating the screenshot thumbnail', () => this._screenshotThumbnail?.sync());
@@ -319,6 +323,11 @@ export default class GlobalMenuExtension extends Extension {
         // Spaces move on macOS.
         this._guard('putting desktop switching on a spring', () => {
             this._spacesSpring = new SpacesSpring(this.metadata.uuid, this._settings);
+        });
+
+        this._guard('setting up fullscreen desktops', () => {
+            this._fullscreenDesktops = new FullscreenDesktops(this._settings);
+            this._fullscreenDesktops.sync();
         });
 
         this._guard('configuring screenshot window selection', () => {
@@ -1440,6 +1449,8 @@ export default class GlobalMenuExtension extends Extension {
     _onShellGone() {
         this._shellGone = true;
         this._dropQueuedSources();
+        this._fullscreenDesktops?.destroy(false);
+        this._fullscreenDesktops = null;
     }
 
     _dropQueuedSources() {
@@ -1565,6 +1576,9 @@ export default class GlobalMenuExtension extends Extension {
         this._batteryRefreshRate = null;
         this._guard('stopping self-healing', () => this._selfHeal?.destroy());
         this._selfHeal = null;
+
+        this._guard('restoring fullscreen windows', () => this._fullscreenDesktops?.destroy());
+        this._fullscreenDesktops = null;
 
         this._guard('taking desktop switching off its spring', () => this._spacesSpring?.destroy());
         this._spacesSpring = null;
