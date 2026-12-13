@@ -133,7 +133,10 @@ This option starts off and uses GNOME’s dynamic workspaces. Windows shown on a
 where they are.
 
 With **Green Button Enters Full Screen** enabled in the same group, click the maximize button
-once to enter full screen. Press **F11** to return to the previous desktop and window size.
+once to enter full screen. To exit, move the pointer to the top edge and click the green button
+that slides into view. It hides when you move away. This also works when the app entered full
+screen itself. **F11** still returns a window opened with the green button to its previous
+desktop and size.
 Double-clicking the title bar still maximizes or restores in place. Pear Up only handles F11
 while a window that entered full screen this way has focus. The switch starts off. It works
 when the app requests a standard maximize or restore after a click near a top corner.

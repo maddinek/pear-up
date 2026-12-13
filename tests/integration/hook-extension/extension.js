@@ -2457,6 +2457,8 @@ export default class TestHookExtension extends Extension {
 
     GetWorkspaceState() {
         const manager = global.workspace_manager;
+        const exit = Main.uiGroup.get_children().find(actor =>
+            actor.name === 'pearup-fullscreen-exit' && actor.mapped && actor.reactive);
         const frame = window => {
             const { x, y, width, height } = window.get_frame_rect();
             return [x, y, width, height];
@@ -2466,6 +2468,7 @@ export default class TestHookExtension extends Extension {
         return JSON.stringify({
             active: manager.get_active_workspace_index(),
             count: manager.n_workspaces,
+            exitButton: exit ? [exit.x, exit.y, exit.width, exit.height] : null,
             windows: global.get_window_actors().map(actor => actor.meta_window)
                 .filter(w => w?.get_window_type() === Meta.WindowType.NORMAL)
                 .map(w => ({

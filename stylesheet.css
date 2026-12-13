@@ -264,3 +264,29 @@
   border-radius: 10px;
   border: 1px solid rgba(255, 255, 255, 0.28);
 }
+
+/* A full-size hit target around the green window control. */
+.pearup-fullscreen-exit {
+  background-color: rgba(32, 32, 36, 0.84);
+  border: 1px solid rgba(255, 255, 255, 0.26);
+  border-radius: 18px;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.32);
+  padding: 8px;
+}
+
+.pearup-fullscreen-exit .exit-dot {
+  icon-size: 12px;
+  padding: 3px;
+  border-radius: 9px;
+  background-color: #28c840;
+  color: #055a1b;
+}
+
+.pearup-fullscreen-exit:hover .exit-dot {
+  background-color: #36de50;
+  color: #003e11;
+}
+
+.pearup-fullscreen-exit:active .exit-dot {
+  background-color: #20ae35;
+}

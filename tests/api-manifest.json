@@ -45,6 +45,7 @@
     ],
     "Meta": [
       "WindowType",
+      "CursorTracker",
       "SizeChange",
       "KeyBindingAction",
       "prefs_get_dynamic_workspaces",
@@ -53,6 +54,7 @@
     ],
     "St": [
       "Label",
+      "Button",
       "Icon",
       "Bin",
       "BoxLayout",
@@ -161,6 +163,7 @@
       "is_override_redirect",
       "get_transient_for",
       "get_frame_rect",
+      "get_monitor",
       "unmaximize",
       "maximize",
       "is_skip_taskbar",
@@ -443,6 +446,7 @@
     "_windowSelectors",
     "_onCaptureButtonClicked",
     "addTopChrome",
+    "addChrome",
     "captureScreenshot"
   ],
 

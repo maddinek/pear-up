@@ -5,6 +5,7 @@ import GLib from 'gi://GLib';
 import Meta from 'gi://Meta';
 import Shell from 'gi://Shell';
 import * as Main from 'resource:///org/gnome/shell/ui/main.js';
+import { FullscreenExit } from './fullscreenExit.js';
 
 export const FULLSCREEN_DESKTOPS_KEY = 'fullscreen-desktops';
 const GREEN_BUTTON_KEY = 'green-button-fullscreen';
@@ -27,6 +28,7 @@ export class FullscreenDesktops {
         this._windows = new Map();
         this._homes = new Map();
         this._exitBound = false;
+        this._reveal = null;
     }
 
     sync() {
@@ -59,8 +61,10 @@ export class FullscreenDesktops {
             this._watchButton(window, state);
         window.connectObject(
             'notify::fullscreen', () => {
-                if (!window.is_fullscreen())
+                if (!window.is_fullscreen()) {
                     state.fromButton = false;
+                    state.buttonOffset = null;
+                }
                 this._syncExit();
                 this._queue(window, state);
             },
@@ -73,8 +77,10 @@ export class FullscreenDesktops {
             },
             'unmanaged', () => this._forget(window, state, true),
             this);
-        if (mapped && window.is_fullscreen())
+        if (mapped && window.is_fullscreen()) {
+            this._syncExit();
             this._queue(window, state);
+        }
     }
 
     _syncButton() {
@@ -85,12 +91,21 @@ export class FullscreenDesktops {
             if (this._greenButton)
                 this._watchButton(window, state);
         }
+        this._syncExit();
     }
 
-    // An app without a fullscreen command may have no way to get its title
-    // bar back. Bind F11 only while one of our fullscreen windows has focus.
+    // Reveal the button for app-initiated full screen too. Only bind F11
+    // when Pear Up put the window into full screen itself.
     _syncExit() {
-        const needed = !!this._windows.get(global.display.get_focus_window())?.fromButton;
+        const focused = global.display.get_focus_window();
+        const state = this._windows.get(focused);
+        const target = this._greenButton && state && focused.is_fullscreen() ? focused : null;
+        if (target !== (this._reveal?.window ?? null)) {
+            this._reveal?.destroy();
+            this._reveal = target ? new FullscreenExit(target, state.buttonOffset) : null;
+        }
+
+        const needed = !!state?.fromButton;
         if (needed === this._exitBound)
             return;
         if (needed) {
@@ -130,7 +145,8 @@ export class FullscreenDesktops {
             const distance = settings?.double_click_distance ?? 5;
             const double = last && time - last.time <= (settings?.double_click_time ?? 400) * 1000 &&
                 Math.abs(last.x - x) <= distance && Math.abs(last.y - y) <= distance;
-            state.press = { time, x, y, double, maximized: maximized(window) };
+            const offset = x - rect.x <= rect.width / 2 ? edge : -edge;
+            state.press = { time, x, y, double, offset, maximized: maximized(window) };
         }, state);
     }
 
@@ -169,6 +185,7 @@ export class FullscreenDesktops {
                 else
                     window[method]();
                 state.fromButton = true;
+                state.buttonOffset = press.offset;
                 window.make_fullscreen();
                 state.fromButton = window.is_fullscreen();
                 return GLib.SOURCE_REMOVE;
@@ -253,7 +270,7 @@ export class FullscreenDesktops {
         window.disconnectObject(state);
         window.disconnectObject(this);
         this._windows.delete(window);
-        if (state.fromButton)
+        if (state.fromButton || this._reveal?.window === window)
             this._syncExit();
         if (state.idle)
             GLib.source_remove(state.idle);
@@ -270,6 +287,8 @@ export class FullscreenDesktops {
         global.display.disconnectObject(this);
         this._settings.disconnectObject(this);
         this._greenButton = false;
+        this._reveal?.destroy();
+        this._reveal = null;
         global.window_manager.disconnectObject(this);
         for (const [window, state] of this._windows) {
             if (restore && state.fromButton)

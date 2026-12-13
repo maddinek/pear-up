@@ -44,6 +44,7 @@ EXTRA_SOURCES=(
     selfHeal.js
     spacesSpring.js
     fullscreenDesktops.js
+    fullscreenExit.js
     gestureDirection.js
     overviewSwipeGuard.js
     screenshotThumbnail.js

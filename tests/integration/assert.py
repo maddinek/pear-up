@@ -2100,6 +2100,11 @@ def check_fullscreen_desktops(button):
             GLib.usleep(80 * 1000)
         return transition()
 
+    def move_pointer(frame, y):
+        hook("MovePointer", (frame[0] + frame[2] / 2, frame[1] + y), "(dd)")
+        GLib.usleep(400 * 1000)
+        return workspace_state()["exitButton"]
+
     home = workspace_state()["active"]
     try:
         pear_up_setting(key, "true")
@@ -2119,6 +2124,18 @@ def check_fullscreen_desktops(button):
             active, back = transition()
             check("F11 returns to the original desktop and frame",
                   not back["fullscreen"] and back["frame"] == frame and active == home)
+            _, full = click(frame, button)
+            screen = full["frame"]
+            check("moving to the top reveals the green exit button", move_pointer(screen, 0))
+            check("moving back into the app hides it", not move_pointer(screen, 180))
+            target = move_pointer(screen, 0)
+            if check("the button can be revealed again", target):
+                active, back = click(target, (target[2] / 2, target[3] / 2))
+                check("clicking the revealed button restores the window and removes the control",
+                      not back["fullscreen"] and back["frame"] == frame and active == home
+                      and not workspace_state()["exitButton"])
+            else:
+                transition("unfullscreen")
             active, large = click(frame, (frame[2] / 2, 20), 2)
             wide = large["frame"]
             _, small = click(wide, (wide[2] / 2, 20), 2)
@@ -2134,6 +2151,10 @@ def check_fullscreen_desktops(button):
         active, full = transition("fullscreen")
         check("full screen has its own focused desktop immediately to the right",
               active == full["desktop"] == home + 1 and full["focused"] and full["fullscreen"])
+        check("no top-edge control with the green button switched off", not move_pointer(full["frame"], 0))
+        pear_up_setting("green-button-fullscreen", "true")
+        move_pointer(full["frame"], 180)
+        check("the top edge also works in app-initiated full screen", move_pointer(full["frame"], 0))
         active, back = transition("unfullscreen")
         check("leaving full screen brings the window home and restores focus",
               active == back["desktop"] == home and back["focused"] and not back["fullscreen"])

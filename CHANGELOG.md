@@ -15,8 +15,9 @@ it back when they are switched off.
 ### Added
 
 - **Green Button Enters Full Screen** in Windows opens a window on its own desktop when
-  you click its maximize button. F11 brings it back. Double-clicking the title bar keeps
-  its usual behavior. This switch starts off and requires Full Screen on Its Own Desktop.
+  you click its maximize button. Move the pointer to the top edge and click the green
+  button again to return, or press F11. Double-clicking the title bar keeps its usual
+  behavior. This switch starts off and requires Full Screen on Its Own Desktop.
 - **Full Screen on Its Own Desktop** in Windows gives each full-screen window a dynamic
   workspace to the right and brings it back on exit. Maximizing stays on the current desktop.
 - **Swipe Right to Go Right** in Keyboard ▸ Trackpad lets three-finger desktop swipes follow

@@ -1178,7 +1178,7 @@ export default class GlobalMenuPreferences extends ExtensionPreferences {
         settings.bind('fullscreen-desktops', fullscreenRow, 'active', Gio.SettingsBindFlags.DEFAULT);
         const greenButton = new Adw.SwitchRow({
             title: 'Green Button Enters Full Screen',
-            subtitle: 'Click the maximize button to enter full screen. Press F11 to exit. ' +
+            subtitle: 'Move the pointer to the top edge and click the green button to exit, or press F11. ' +
                 'Double-click the title bar to maximize or restore in place.',
         });
         greenButton.set_subtitle_lines(0);
