@@ -779,6 +779,30 @@ if menus:
               len(offsets) >= 3 and not nonfinite and
               all(abs(value) <= 3 for value in offsets.values()),
               f"offsets {offsets}")
+
+        # A visible, correctly placed menu can still swallow every click.
+        # Use a pointer for both steps so we exercise the animated open and
+        # GNOME's own outside-click handler, including its modal grab.
+        def file_button():
+            return next((b for b in json.loads(hook("GetBarIdentity"))
+                         if b["label"] == "File"), None)
+
+        try:
+            button = file_button()
+            if check("File is available for a pointer click", button):
+                x, y, width, height = button["box"]
+                hook("ClickAt", (x + width / 2, y + height / 2), "(dd)")
+                GLib.usleep(400 * 1000)
+                if check("clicking File opens its dropdown", (file_button() or {}).get("open")):
+                    # Far from the dropdown on the 1280x800 virtual monitor.
+                    hook("ClickAt", (1050, 650), "(dd)")
+                    GLib.usleep(400 * 1000)
+                    after = file_button()
+                    check("one outside click dismisses File", after and not after["open"])
+        except GLib.Error as exc:
+            check("File accepts pointer input", False, exc.message.splitlines()[0])
+        finally:
+            hook("CloseTopMenu", ("File",), "(s)")
     else:
         check("System Menu was found", False, "no pearup-logo role")
 

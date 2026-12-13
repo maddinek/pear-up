@@ -175,27 +175,30 @@ const TopLevelMenuButton = GObject.registerClass(
           // wide menus (Files, File). Open the pointer with NONE, pin, then
           // fade opacity ourselves. Instant opens stay instant.
           //
-          // The signature changed between releases: older shells take
-          // open(animate) as plain flags, newer ones open(params) — and a
-          // default parameter drops out of .length, which is the tell.
+          // GNOME 51 takes open(params = {}) instead of animation flags.
+          // Passing NONE there starts the default animation. Our fade
+          // interrupts its completion callback, leaving clicks muted.
           const openProto = PopupMenu.PopupMenu.prototype.open;
+          const takesParams = openProto.length === 0;
           const none = BoxPointer.PopupAnimation.NONE;
           const fadeMs = BoxPointer.POPUP_ANIMATION_TIME || 150;
-          const isInstant = animate =>
-              animate === false || animate === none;
-          const openAndPin = animate => {
+          this.menu.open = (params = {}) => {
               // Opening an open menu is a no-op upstream; keep it one here, or
               // the app menu would rebuild under the pointer.
               if (this.menu.isOpen)
-                  return;
+                  return false;
               // Filled before the prototype runs: PopupMenu.open() returns
               // early for an empty menu, so a menu that filled itself once
               // open would never open at all.
               this._fill();
-              openProto.call(this.menu, none);
+              const opened = openProto.call(this.menu,
+                  takesParams ? { ...params, animate: false } : none);
+              if (opened === false)
+                  return false;
               this._queuePin();
-              if (isInstant(animate) || !this.menu.actor)
-                  return;
+              const animate = params?.animate ?? params;
+              if (animate === false || animate === none || !this.menu.actor)
+                  return opened;
               this.menu.actor.opacity = 0;
               try {
                   this.menu.actor.ease({
@@ -206,12 +209,8 @@ const TopLevelMenuButton = GObject.registerClass(
               } catch {
                   this.menu.actor.opacity = 255;
               }
+              return opened;
           };
-          this.menu.open = openProto.length === 0
-              ? (params = {}) => openAndPin(
-                  params.animate === undefined ? true : params.animate)
-              : (animate) => openAndPin(
-                  animate === undefined ? true : animate);
           // Pin after the current allocation finishes. Mutating translation-x
           // from notify::allocation is what tripped clutter_actor_iter_next
           // (the actor graph changing while Clutter was walking it) and, when

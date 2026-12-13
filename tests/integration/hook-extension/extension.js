@@ -115,6 +115,11 @@ const IFACE = `
       <arg type="d" direction="in" name="y"/>
       <arg type="b" direction="out" name="moved"/>
     </method>
+    <method name="ClickAt">
+      <arg type="d" direction="in" name="x"/>
+      <arg type="d" direction="in" name="y"/>
+      <arg type="b" direction="out" name="clicked"/>
+    </method>
     <method name="GetDockState">
       <arg type="s" direction="out" name="state"/>
     </method>
@@ -1206,10 +1211,18 @@ export default class TestHookExtension extends Extension {
     // on a desktop. A headless shell has no pointer otherwise.
     MovePointer(x, y) {
         if (!this._pointer) {
-            const seat = Clutter.get_default_backend().get_default_seat();
+            const backend = global.stage.context?.get_backend?.() ?? Clutter.get_default_backend();
+            const seat = backend.get_default_seat();
             this._pointer = seat.create_virtual_device(Clutter.InputDeviceType.POINTER_DEVICE);
         }
         this._pointer.notify_absolute_motion(GLib.get_monotonic_time(), x, y);
+        return true;
+    }
+
+    ClickAt(x, y) {
+        this.MovePointer(x, y);
+        for (const state of [Clutter.ButtonState.PRESSED, Clutter.ButtonState.RELEASED])
+            this._pointer.notify_button(GLib.get_monotonic_time(), Clutter.BUTTON_PRIMARY, state);
         return true;
     }
 
@@ -2700,6 +2713,7 @@ export default class TestHookExtension extends Extension {
                     role,
                     label: button?.label?.text ?? null,
                     serial: serialOf(button),
+                    box: stageBox(button),
                     items: button?.menu?._getMenuItems?.().length ?? 0,
                     open: button?.menu?.isOpen ?? false,
                 };
