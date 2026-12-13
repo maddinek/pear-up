@@ -349,8 +349,10 @@ class Thumbnail {
     }
 
     _onEvent(event) {
+        // Dismissing a drag makes the card non-reactive under the pointer.
+        // Clutter still delivers crossing events and requires them to pass on.
         if (this._leaving)
-            return Clutter.EVENT_STOP;
+            return Clutter.EVENT_PROPAGATE;
         switch (event.type()) {
         case Clutter.EventType.BUTTON_PRESS:
         case Clutter.EventType.TOUCH_BEGIN:

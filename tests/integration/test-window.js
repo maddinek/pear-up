@@ -13,6 +13,7 @@
 // milliseconds before the window appears, the time an app takes to start, and
 // how many seconds the window stays open (the energy profile runs for longer).
 import Gtk from 'gi://Gtk?version=4.0';
+import Gio from 'gi://Gio';
 import GLib from 'gi://GLib';
 import system from 'system';
 
@@ -22,6 +23,15 @@ const [appId = 'io.github.maddinek.PearUpTestWindow', delay = '0', lifetime = '9
 const application = new Gtk.Application({
     application_id: appId,
 });
+
+// Let the suite see whether File → New Folder reaches the focused file
+// manager through its actual shortcut, without writing any files.
+if (appId === 'org.gnome.Nautilus') {
+    const newFolder = new Gio.SimpleAction({ name: 'new-folder' });
+    newFolder.connect('activate', () => application.active_window.set_title('New Folder received'));
+    application.add_action(newFolder);
+    application.set_accels_for_action('app.new-folder', ['<Control><Shift>n']);
+}
 
 application.connect('activate', app => {
     if (!(Number(delay) > 0)) {

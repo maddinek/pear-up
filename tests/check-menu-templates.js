@@ -10,6 +10,8 @@ import {
     viewMenu,
     windowMenu,
     compactMenuItems,
+    customMenuSections,
+    systemMenuItems,
 } from '../menuTemplates.js';
 
 let failed = 0;
@@ -83,11 +85,29 @@ check('File Close Window closes one window',
     actionOf(fileMenu(false, 'Nautilus'), 'Close Window') === 'close');
 check('file-manager File Close Window closes one window',
     actionOf(fileMenu(true, 'Nautilus'), 'Close Window') === 'close');
+check('New Folder in a focused file manager uses its shortcut',
+    actionOf(fileMenu(true, 'Files'), 'New Folder') === 'new-folder');
+check('New Folder on the desktop still targets the desktop',
+    actionOf(fileMenu(true, 'Files', true), 'New Folder') === 'new-desktop-folder');
 check('Window Close closes one window',
     actionOf(windowMenu(), 'Close') === 'close');
 check('File and Window have no Quit action',
     !fileMenu(false, 'Nautilus').children.some(item => item.action === 'quit') &&
     !windowMenu().children.some(item => item.action === 'quit'));
+
+for (const raw of ['null', '{}', 'true', '"string"', 'not JSON']) {
+    check(`invalid menu list ${raw} falls back to empty`,
+        !customMenuSections(raw).length && !systemMenuItems(raw).length);
+}
+const commands = [null, 1, [], { label: {} }, { value: 42 },
+    { label: 'Draft', value: '' }, { label: 'Run', value: 'command' }];
+const sections = customMenuSections(JSON.stringify([null, 'bad', { items: {} },
+    { label: 'Tools', enabled: false, items: commands }]));
+check('a broken menu leaves adjacent sections and draft items editable',
+    sections.length === 2 && sections[0].items.length === 0 && sections[1].enabled === false &&
+    sections[1].items.map(item => item.label).join() === 'Draft,Run');
+check('system commands skip malformed entries and preserve draft rows',
+    systemMenuItems(JSON.stringify(commands)).map(item => item.label).join() === 'Draft,Run');
 
 const compacted = compactMenuItems([
     { label: 'Keep', action: 'keep' },

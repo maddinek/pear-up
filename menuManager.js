@@ -21,6 +21,7 @@ import {
     isFileManager,
     fileManagerName,
     compactMenuItems,
+    customMenuSections,
     fileMenu,
     editMenu,
     viewMenu,
@@ -52,6 +53,7 @@ const SYNTHESISED_SHORTCUTS = {
     'redo': '<Control>y',
     'select-all': '<Control>a',
     'new-tab': '<Control>t',
+    'new-folder': '<Control><Shift>n',
     'print': '<Control>p',
     'emoji-picker': '<Control>period',
     'toggle-fullscreen': 'F11',
@@ -67,7 +69,6 @@ const DISPLAY_SHORTCUTS = {
     ...SYNTHESISED_SHORTCUTS,
     'new-app-window': '<Control>n',
     'new-file-manager-win': '<Control>n',
-    'new-folder': '<Control><Shift>n',
     'close': '<Super>w',
     'minimize': '<Super>m',
     'quit': '<Super>q',
@@ -86,8 +87,7 @@ const MENU_WINDOW_TYPES = new Set([
 // Only these change what the menu bar contains. Anything else — an icon, a
 // command string, a System Menu item — is handled where it is used, so the bar
 // is not torn down and rebuilt for it. The extension resyncs the bar when one
-// changes; the manager counts the changes, so a bar built before one is never
-// mistaken for current.
+// changes; the manager invalidates the bar immediately.
 export const MENU_CONTENT_KEYS = [
     'show-indicator',
     'desktop-app-name',
@@ -122,17 +122,16 @@ function spawnCommand(argv) {
 
 const TopLevelMenuButton = GObject.registerClass(
   class TopLevelMenuButton extends PanelMenu.Button {
-    _init(label, children, appInstance = null, isAppMenu = false, refreshChildren = null) {
+    _init(label, children, appInstance, isAppMenu, refreshChildren, getKeyboard) {
       super._init(0.5, label);
       this._appInstance = appInstance;
       this._children = children;
       this._refreshChildren = refreshChildren;
-      this._filled = false;
       this._destroyed = false;
       this._timeoutIds = [];
       this._pinIdle = 0;
       this._pinning = false;
-      this._virtualDevice = null;
+      this._getKeyboard = getKeyboard;
 
       this.add_style_class_name('pearup-menu-button');
       if (isAppMenu)
@@ -237,7 +236,7 @@ const TopLevelMenuButton = GObject.registerClass(
           for (const id of this._timeoutIds)
               GLib.source_remove(id);
           this._timeoutIds = [];
-          this._virtualDevice = null;
+          this._getKeyboard = null;
       });
     }
 
@@ -245,7 +244,7 @@ const TopLevelMenuButton = GObject.registerClass(
     // from window state — the list of open windows and their titles — would
     // otherwise be a snapshot from whenever the bar was built. Titles change
     // constantly, so a menu with a refresh is rebuilt on every open; the rest
-    // depend only on what the bar is keyed on and are built once.
+    // keep their items until their contents change.
     _fill() {
         if (!this.menu)
             return;
@@ -254,11 +253,17 @@ const TopLevelMenuButton = GObject.registerClass(
             this._buildSubMenu(this._refreshChildren(), this.menu);
             return;
         }
-        if (this._filled)
+        if (!this._children)
             return;
-        this._filled = true;
-        this._buildSubMenu(this._children ?? [], this.menu);
+        this.menu.removeAll();
+        this._buildSubMenu(this._children, this.menu);
         this._children = null;
+    }
+
+    // Replace the previous menu on its next open, away from the focus change
+    // and after any close animation. Only the latest set of items is needed.
+    setChildren(children) {
+        this._children = children;
     }
 
     // A bar kept for the next window of the same app speaks for that window's
@@ -425,7 +430,7 @@ const TopLevelMenuButton = GObject.registerClass(
             if (action === "open-file-manager" || action === "go-home") {
                 spawnCommand(['xdg-open', GLib.get_home_dir()]);
                 return true;
-            } else if (action === "new-folder") {
+            } else if (action === "new-desktop-folder") {
                 this._createNewFolder();
                 return true;
             } else if (action === "open-settings") {
@@ -473,7 +478,8 @@ const TopLevelMenuButton = GObject.registerClass(
             this._sendAccelerator(accel);
             let timeoutId = GLib.timeout_add(GLib.PRIORITY_DEFAULT, 150, () => {
                 this._timeoutIds = this._timeoutIds.filter(id => id !== timeoutId);
-                this._sendAccelerator(OPEN_WITH_MNEMONIC);
+                if (window && global.display.get_focus_window() === window)
+                    this._sendAccelerator(OPEN_WITH_MNEMONIC);
                 return GLib.SOURCE_REMOVE;
             });
             this._timeoutIds.push(timeoutId);
@@ -502,24 +508,6 @@ const TopLevelMenuButton = GObject.registerClass(
         } else {
             window.maximize();
         }
-    }
-
-    // One device per button, created on first use and released with it.
-    _virtualKeyboard() {
-        if (this._virtualDevice)
-            return this._virtualDevice;
-
-        try {
-            const backend = global.stage?.context?.get_backend?.() ?? Clutter.get_default_backend?.();
-            const seat = backend.get_default_seat();
-            this._virtualDevice = seat.create_virtual_device(
-                Clutter.InputDeviceType.KEYBOARD_DEVICE);
-        } catch (e) {
-            logError(`[pear-up] Could not create a virtual keyboard: ${e}`);
-            this._virtualDevice = null;
-        }
-
-        return this._virtualDevice;
     }
 
     // Turns a GTK-style accelerator ("<Control><Alt>t") into a keyval and a
@@ -579,7 +567,7 @@ const TopLevelMenuButton = GObject.registerClass(
         }
 
         const { keyval, modKeyvals } = parsed;
-        const device = this._virtualKeyboard();
+        const device = this._getKeyboard();
         if (!device)
             return;
 
@@ -636,6 +624,13 @@ const TopLevelMenuButton = GObject.registerClass(
     }
 
     _buildSubMenu(menuItems, parentMenu) {
+      // Wayland clients need a turn to bind their first keyboard. Creating
+      // it on activation can drop the entire first shortcut on a touch-only
+      // or headless seat. Prepare it as the menu opens instead.
+      if (menuItems.some(item => SYNTHESISED_SHORTCUTS[item.action] ||
+          item.action?.startsWith('custom-shortcut:')))
+          this._getKeyboard();
+
       for (const item of compactMenuItems(menuItems)) {
         if (item.type === "separator") {
           parentMenu.addMenuItem(new PopupMenu.PopupSeparatorMenuItem());
@@ -683,11 +678,10 @@ export class MenuManager {
         this.uuid = uuid;
         this._settings = settings;
         this._buttons = [];
-        // What the bar on the panel was built for, and a count of the menu
-        // settings changes seen; see _barKey().
         this._key = null;
         this._app = null;
-        this._serial = 0;
+        this._filesName = null;
+        this._virtualDevice = null;
         // Shell chrome only — not the file manager. A visible Nautilus
         // window should still get File/Edit/View like any other app.
         this._blacklist = ['gjs', 'org.gnome.gjs', 'gnome-shell', 'mutter'];
@@ -700,8 +694,26 @@ export class MenuManager {
             settings.connect('changed::menu-bar-font-size', () => this._applyBarChrome()),
             settings.connect('changed::menu-bar-padding', () => this._applyBarChrome()),
             ...MENU_CONTENT_KEYS.map(key =>
-                settings.connect(`changed::${key}`, () => this._serial++)),
+                settings.connect(`changed::${key}`, () => this.invalidate())),
         ];
+    }
+
+    // Shared by all the bar's menus until disable, including across rebuilds.
+    _virtualKeyboard() {
+        if (this._virtualDevice)
+            return this._virtualDevice;
+
+        try {
+            const backend = global.stage?.context?.get_backend?.() ?? Clutter.get_default_backend?.();
+            const seat = backend.get_default_seat();
+            this._virtualDevice = seat.create_virtual_device(
+                Clutter.InputDeviceType.KEYBOARD_DEVICE);
+        } catch (e) {
+            logError(`[pear-up] Could not create a virtual keyboard: ${e}`);
+            this._virtualDevice = null;
+        }
+
+        return this._virtualDevice;
     }
 
     // True when a normal window is actually in front, not minimized to
@@ -810,30 +822,18 @@ export class MenuManager {
         const appMenuChildren = () =>
             this._appMenuChildren(detectedApp, appName, desktopId);
 
-        // Nothing in front: keep the System Menu (pear) and any custom
-        // menus unless show-desktop-menus anchors the file manager bar.
+        // Menu settings invalidate the whole bar. On an ordinary focus
+        // change its buttons stay put, even when File and Go change contents.
+        // Skip rebuilding and serializing the menu trees on this path.
+        const key = isAppFocused ? 'app' : showDesktop ? 'desktop' : 'custom';
         const hasBar = isAppFocused || showDesktop;
-        const menuData = hasBar
-            ? this._appMenuData(appName, isFiles)
-            : this._buildCustomMenus();
-        const appMenuIndex = hasBar && this._settings.get_boolean('menu-app-enabled')
-            ? 0 : -1;
-
-        // Focus moves between windows all the time — and lands on a window as
-        // its open animation starts, or as a desktop switch ends. Most apps
-        // share one bar: File, Edit, View, Go, Window and Help say the same for
-        // all of them, and the app menu is filled as it opens. So the bar is
-        // kept when another app comes to the front as well, and only the app
-        // menu's title changes. It is built again when a menu would hold
-        // something else, as the file manager's do.
-        //
-        // A menu left open as another app comes to the front would still show
-        // the last app's windows and name while acting on the new one's, so it
-        // closes, as it did when the bar was built again.
-        const key = this._barKey(isAppFocused, menuData, appMenuIndex);
+        const appMenuIndex = hasBar && this._settings.get_boolean('menu-app-enabled') ? 0 : -1;
+        const filesName = isFiles
+            ? fileManagerName(this._settings.get_string('desktop-app-name'), appName) : null;
         const app = JSON.stringify([desktopId, appName]);
         if (this._canReuse(key)) {
-            const otherApp = app !== this._app;
+            const filesChanged = filesName !== this._filesName;
+            const otherApp = app !== this._app || filesChanged;
             this._buttons.forEach((btn, index) => {
                 if (otherApp && btn.menu?.isOpen)
                     btn.menu.close();
@@ -841,16 +841,25 @@ export class MenuManager {
                 if (index === appMenuIndex)
                     btn.setTitle(appName);
             });
+            if (filesChanged) {
+                this._buttons[this._fileIndex]?.setChildren(fileMenu(isFiles, filesName, showDesktop).children);
+                this._buttons[this._goIndex]?.setChildren(goMenu(isFiles).children);
+                this._filesName = filesName;
+            }
             this._app = app;
             return false;
         }
 
         this.clear();
 
+        const menuData = hasBar
+            ? this._appMenuData(appName, filesName, showDesktop)
+            : this._buildCustomMenus();
+        const getKeyboard = () => this._virtualKeyboard();
         menuData.forEach((item, index) => {
             let isAppMenu = index === appMenuIndex;
             let refresh = isAppMenu ? appMenuChildren : null;
-            let btn = new TopLevelMenuButton(item.label, item.children, detectedApp, isAppMenu, refresh);
+            let btn = new TopLevelMenuButton(item.label, item.children, detectedApp, isAppMenu, refresh, getKeyboard);
             Main.panel.addToStatusArea(`${this.uuid}-${index}`, btn, this._slotFor(index), 'left');
             this._buttons.push(btn);
         });
@@ -859,13 +868,15 @@ export class MenuManager {
         // next sync builds again rather than trusting half a bar.
         this._key = key;
         this._app = app;
+        this._filesName = filesName;
         return true;
     }
 
-    // The menus of the bar for the app in front, as data: cheap to make, and
-    // what a kept bar is compared by.
-    _appMenuData(appName, isFiles) {
-        let menuData = [];
+    // Record the built-in slots as we go. Individual menus can be disabled
+    // and a custom menu can have the same title as a built-in one.
+    _appMenuData(appName, filesName, showDesktop) {
+        const isFiles = filesName !== null;
+        const menuData = [];
 
         // The app menu's items come from live window state, so they are made
         // as it opens rather than here.
@@ -873,15 +884,18 @@ export class MenuManager {
             menuData.push({ type: "submenu", label: appName, children: null });
         }
 
-        if (this._settings.get_boolean('menu-file-enabled'))
-            menuData.push(fileMenu(isFiles,
-                fileManagerName(this._settings.get_string('desktop-app-name'), appName)));
+        if (this._settings.get_boolean('menu-file-enabled')) {
+            this._fileIndex = menuData.length;
+            menuData.push(fileMenu(isFiles, filesName, showDesktop));
+        }
         if (this._settings.get_boolean('menu-edit-enabled'))
             menuData.push(editMenu());
         if (this._settings.get_boolean('menu-view-enabled'))
             menuData.push(viewMenu());
-        if (this._settings.get_boolean('menu-go-enabled'))
+        if (this._settings.get_boolean('menu-go-enabled')) {
+            this._goIndex = menuData.length;
             menuData.push(goMenu(isFiles));
+        }
         if (this._settings.get_boolean('menu-window-enabled'))
             menuData.push(windowMenu());
         if (this._settings.get_boolean('menu-help-enabled'))
@@ -889,16 +903,6 @@ export class MenuManager {
 
         menuData.push(...this._buildCustomMenus());
         return menuData;
-    }
-
-    // Everything the bar's contents follow: whether an app is in front, every
-    // menu's title and items but the app menu's title, which a kept bar takes
-    // from the app in front, and the menu settings, through the count of their
-    // changes.
-    _barKey(isAppFocused, menuData, appMenuIndex) {
-        return JSON.stringify([isAppFocused, this._serial,
-            menuData.map((item, index) =>
-                index === appMenuIndex ? null : [item.label, item.children])]);
     }
 
     // The bar on the panel can be kept only if it is still the one built for
@@ -988,21 +992,11 @@ export class MenuManager {
     }
 
     _buildCustomMenus() {
-        let raw = this._settings.get_string('custom-menus') || '[]';
-        let sections;
-        try {
-            sections = JSON.parse(raw);
-        } catch {
-            // Hand-edited JSON, or a setting written by an older version.
-            sections = [];
-        }
-
-        return sections
-            .filter(section => section && section.enabled !== false)
+        return customMenuSections(this._settings.get_string('custom-menus'))
+            .filter(section => section.enabled !== false)
             .map(section => {
-                let items = Array.isArray(section.items) ? section.items : [];
-                let children = items
-                    .filter(entry => entry && entry.value)
+                let children = section.items
+                    .filter(entry => entry.value)
                     .map(entry => ({
                         label: entry.label || '(untitled)',
                         action: entry.kind === 'shortcut'
@@ -1055,6 +1049,8 @@ export class MenuManager {
 
     clear() {
         this._key = null;
+        this._fileIndex = -1;
+        this._goIndex = -1;
         // One button throwing must not strand the rest on the panel.
         this._buttons.forEach(btn => {
             try {
@@ -1078,5 +1074,6 @@ export class MenuManager {
             this._barChromeIds = [];
         }
         this.clear();
+        this._virtualDevice = null;
     }
 }

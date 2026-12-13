@@ -2416,6 +2416,46 @@ for (const [TITLE, KEY] of [
     settings.reset('desktop-app-name');
 }
 
+// Remove a row during the debounce interval. Its own edit must not be written
+// onto the next row, and an edit in a surviving row must follow that row.
+{
+    const settings = preferences.getSettings();
+    const items = [{ label: 'First', value: 'one' }, { label: 'Second', value: 'two' }];
+    const systemKey = 'system-menu-custom-items';
+    const customKey = 'custom-menus';
+    settings.set_string(systemKey, JSON.stringify(items));
+    settings.set_string(customKey, JSON.stringify([{ label: 'Tools', items }]));
+    const systemPage = new Adw.PreferencesPage();
+    preferences._buildSystemMenuCustomItems(systemPage, settings);
+    const customPage = preferences._buildCustomMenuPage(settings);
+    const entry = (page, value) => findWidget(page, w => w instanceof Gtk.Entry && w.text === value);
+    const removeFirst = page => {
+        const row = entry(page, 'First')?.get_ancestor(Adw.ActionRow);
+        const remove = row && findWidget(row, w => w instanceof Gtk.Button && w.icon_name === 'user-trash-symbolic');
+        if (remove)
+            remove.emit('clicked');
+        else
+            problems.push('custom commands: missing remove button');
+    };
+    entry(systemPage, 'one').set_text('deleted');
+    removeFirst(systemPage);
+    entry(customPage, 'two').set_text('edited');
+    removeFirst(customPage);
+    await new Promise(resolve => GLib.timeout_add(GLib.PRIORITY_DEFAULT, 500, () => {
+        resolve();
+        return GLib.SOURCE_REMOVE;
+    }));
+    const systemItems = JSON.parse(settings.get_string(systemKey));
+    const customItems = JSON.parse(settings.get_string(customKey))[0].items;
+    if (systemItems.length !== 1 || systemItems[0].value !== 'two' ||
+        customItems.length !== 1 || customItems[0].value !== 'edited')
+        problems.push(`removing rows during a pending edit changed the wrong commands: ${JSON.stringify([systemItems, customItems])}`);
+    else
+        print('  custom commands: deleting a row while typing preserves the other edits');
+    settings.reset(systemKey);
+    settings.reset(customKey);
+}
+
 // Notifications Slide In from the Right: off out of the box, under the switch
 // that puts banners in the corner, and greyed out while that one is off.
 {

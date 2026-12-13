@@ -13,6 +13,7 @@ import * as PopupMenu from "resource:///org/gnome/shell/ui/popupMenu.js";
 import * as Main from "resource:///org/gnome/shell/ui/main.js";
 import * as SystemActions from 'resource:///org/gnome/shell/misc/systemActions.js';
 import { spawnCommandLine } from './util.js';
+import { systemMenuItems } from './menuTemplates.js';
 import { RecentList, clearRecent } from './recentItems.js';
 import { ForceQuitPicker } from './forceQuit.js';
 
@@ -647,12 +648,8 @@ export const SystemMenuButton = GObject.registerClass(
     }
 
     _loadCustomItems() {
-        try {
-            let items = JSON.parse(this._settings.get_string('system-menu-custom-items') || '[]');
-            return Array.isArray(items) ? items.filter(item => item && item.value) : [];
-        } catch {
-            return [];
-        }
+        return systemMenuItems(this._settings.get_string('system-menu-custom-items'))
+            .filter(item => item.value);
     }
 
     _launchOrNotify(settingKey, fallbacks, label) {

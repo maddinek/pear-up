@@ -1224,6 +1224,13 @@ export default class GlobalMenuExtension extends Extension {
             if (existing)
                 existing.destroy();
             this._searchButton = new SearchButton(this._settings);
+            // disable() destroys our button before restoring external indicators.
+            // Never reparent its disposed container, even on a failed enable.
+            const container = this._searchButton.container;
+            this._searchButton.connect('destroy', () => {
+                if (this._spotlightMoved?.actor === container)
+                    this._spotlightMoved = null;
+            });
             Main.panel.addToStatusArea('pearup-search', this._searchButton, 0, 'right');
             if (this._settings.get_boolean('group-spotlight-with-quick-settings'))
                 this._guard('grouping Spotlight', () => this._groupSpotlightWithQuickSettings());
@@ -1485,6 +1492,8 @@ export default class GlobalMenuExtension extends Extension {
     // Unwatches any previous window first, so a caller that forgets cannot
     // leave handlers connected to two windows at once.
     _watchMinimized(window) {
+        if (window === this._minimizedWindow)
+            return;
         this._unwatchMinimized();
         this._minimizedWindow = window;
         if (!window)

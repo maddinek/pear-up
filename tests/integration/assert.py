@@ -857,8 +857,8 @@ finally:
 # down and built again — seven menus of St widgets — for every one of those,
 # with nothing about it different. The same app keeps its bar, and so does
 # another app whose menus say the same, with its own name on the app menu; the
-# file manager, whose File and Go menus differ, or a change to the menu
-# settings, gets a new one. Menus are made as they first open, so a bar that
+# file manager gets different File and Go items on the same buttons. A change
+# to the menu settings gets a new bar. Menus are made as they first open, so a bar that
 # was just built holds no items until then. The timings are printed for the
 # record: they are this container's, not a desktop's.
 OTHER_APP_CLASS = "io.github.maddinek.PearUpTestOther"
@@ -946,13 +946,37 @@ try:
         check("an app and the file manager could be put in front by turns", False,
               with_files["error"])
     else:
-        check("switching to the file manager and back builds the bar each time",
-              with_files["rebuilds"] == with_files["rounds"],
+        check("switching to the file manager and back keeps the bar",
+              with_files["rebuilds"] == 0 and len(set(with_files["labels"])) == 2,
               f"{with_files['rebuilds']} rebuilds in {with_files['rounds']} switches; "
               f"{timing(with_files)}")
 
-    hook("FocusWindowOf", ("io.github.maddinek.PearUpTestWindow",), "(s)")
-    GLib.usleep(600 * 1000)
+    # Open both menus on each side so we exercise replacing already-built
+    # items, including a return to the same manager after another app.
+    for step, wm_class in enumerate((FILES_CLASS, OTHER_APP_CLASS, FILES_CLASS, "io.github.maddinek.PearUpTestWindow")):
+        hook("FocusWindowOf", (wm_class,), "(s)")
+        GLib.usleep(400 * 1000)
+        contents = {m["label"]: {i["label"] for i in m["items"]} for m in menu_tree()}
+        file_items, go_items = contents.get("File", set()), contents.get("Go", set())
+        check(f"File and Go follow {wm_class} on the kept buttons",
+              "New Tab" in file_items and "Back" in go_items and
+              ("New Folder" in file_items) == (wm_class == FILES_CLASS) and
+              ("Home" in go_items) == (wm_class == FILES_CLASS),
+              f"File {file_items}, Go {go_items}")
+        if step == 0:
+            hook("OpenTopMenu", ("File",), "(s)")
+            GLib.usleep(400 * 1000)
+            geometry = json.loads(hook("MeasureMenuGeometry", ("File",), "(s)")) or {}
+            folder = next((i for i in geometry.get("items", []) if i["label"] == "New Folder"), None)
+            if folder:
+                x, y, width, height = folder["box"]
+                hook("ClickAt", (x + width / 2, y + height / 2), "(dd)")
+                GLib.usleep(400 * 1000)
+            hook("CloseTopMenu", ("File",), "(s)")
+            focus = panel_state().get("focusWindow") or {}
+            check("New Folder sends the shortcut to the focused file manager",
+                  focus.get("title") == "New Folder received", f"focus {focus}")
+
     before = json.loads(hook("GetBarIdentity"))
     pear_up_setting("menu-help-enabled", "false")
     GLib.usleep(600 * 1000)
@@ -2897,9 +2921,13 @@ if state:
             shot = take_screenshot(900)
             check("a new screenshot replaces the thumbnail before it", len(shot["cards"]) == 1,
                   f"{len(shot['cards'])} cards")
+            drag_log = shell_log_size()
             hook("DragThumbnail", (160.0,), "(d)")
             _, went = wait_thumbnail_gone(1.5)
             check("dragged to the right, it goes at once", went)
+            warnings = shell_log_since(drag_log, "retval == CLUTTER_EVENT_PROPAGATE")
+            check("dismissing the thumbnail lets pointer crossings propagate",
+                  not warnings, "; ".join(warnings))
 
             # With the banner allowed, both show.
             pear_up_setting("screenshot-thumbnail-hide-banner", "false")

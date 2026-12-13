@@ -434,6 +434,11 @@ const ACTION_PROPERTIES = {
 Gio._promisify(Shell.Screenshot.prototype, 'screenshot_stage_to_content');
 Gio._promisify(Shell.Screenshot, 'composite_to_stream');
 
+function virtualDevice(type) {
+    const backend = global.stage.context?.get_backend?.() ?? Clutter.get_default_backend();
+    return backend.get_default_seat().create_virtual_device(type);
+}
+
 // Items built by hand carry their label in a child actor rather than in
 // `label`, so fall back to the first label found among the children.
 function labelOf(item) {
@@ -672,6 +677,12 @@ const fakeMonitor = {
     get_backlight: () => brightnessTest.backlight,
     is_active: () => true,
     get_display_name: () => 'Built-in display (Pear Up test)',
+    // GNOME 51 looks up saved brightness by monitor identity.
+    get_vendor: () => 'Pear Up',
+    get_product: () => 'Test display',
+    get_serial: () => '1',
+    get_color_mode_string: () => 'default',
+    get_connector: () => 'eDP-1',
 };
 
 const fakeLogicalMonitor = {
@@ -1197,6 +1208,10 @@ export default class TestHookExtension extends Extension {
                 menuX: finite(menuX) ? Math.round(menuX) : null,
                 buttonX: finite(buttonX) ? Math.round(buttonX) : null,
                 menuWidth: actor.get_width(),
+                items: button.menu._getMenuItems().map(item => ({
+                    label: labelOf(item),
+                    box: stageBox(item),
+                })),
                 translationX: finite(translationX) ? Math.round(translationX) : null,
                 offset: finite(menuX) && finite(buttonX)
                     ? Math.round(menuX - buttonX) : null,
@@ -1210,11 +1225,7 @@ export default class TestHookExtension extends Extension {
     // takes, so hover and crossing events reach the dock exactly as they would
     // on a desktop. A headless shell has no pointer otherwise.
     MovePointer(x, y) {
-        if (!this._pointer) {
-            const backend = global.stage.context?.get_backend?.() ?? Clutter.get_default_backend();
-            const seat = backend.get_default_seat();
-            this._pointer = seat.create_virtual_device(Clutter.InputDeviceType.POINTER_DEVICE);
-        }
+        this._pointer ??= virtualDevice(Clutter.InputDeviceType.POINTER_DEVICE);
         this._pointer.notify_absolute_motion(GLib.get_monotonic_time(), x, y);
         return true;
     }
@@ -1233,10 +1244,7 @@ export default class TestHookExtension extends Extension {
         const keyvals = keys.map(name => Clutter[`KEY_${name}`]);
         if (keyvals.some(keyval => keyval === undefined))
             return false;
-        if (!this._keyboard) {
-            const seat = Clutter.get_default_backend().get_default_seat();
-            this._keyboard = seat.create_virtual_device(Clutter.InputDeviceType.KEYBOARD_DEVICE);
-        }
+        this._keyboard ??= virtualDevice(Clutter.InputDeviceType.KEYBOARD_DEVICE);
         // Millisecond stamps, comparable to global.get_current_time().
         let time = global.get_current_time();
         for (const keyval of keyvals)
@@ -1995,10 +2003,7 @@ export default class TestHookExtension extends Extension {
             .find(actor => actor.name === 'pearup-screenshot-thumbnail');
         if (!card)
             return false;
-        if (!this._pointer) {
-            const seat = Clutter.get_default_backend().get_default_seat();
-            this._pointer = seat.create_virtual_device(Clutter.InputDeviceType.POINTER_DEVICE);
-        }
+        this._pointer ??= virtualDevice(Clutter.InputDeviceType.POINTER_DEVICE);
         const [x, y, width, height] = stageBox(card);
         const startX = x + width / 2;
         const startY = y + height / 2;
@@ -2542,19 +2547,34 @@ export default class TestHookExtension extends Extension {
         });
     }
 
-    // Pear Up switched off, as the lock screen does when `locked`, or on.
-    SwitchPearUp(on, locked) {
+    // GNOME 51 queues the switch and can briefly unexport this hook while
+    // reordering extensions. Hold the simulated lock through disable() and
+    // reply only when the next call can actually reach us.
+    async SwitchPearUpAsync([on, locked], invocation) {
         const before = batteryRefresh();
-        if (on) {
-            Main.extensionManager.enableExtension(PEAR_UP_UUID);
-            const refresh = batteryRefresh();
-            return !!refresh && refresh !== before;
-        }
         const own = Object.getOwnPropertyDescriptor(Main.sessionMode, 'isLocked');
-        if (locked)
-            Object.defineProperty(Main.sessionMode, 'isLocked', { value: true, configurable: true });
+        let done = false;
         try {
-            Main.extensionManager.disableExtension(PEAR_UP_UUID);
+            if (locked)
+                Object.defineProperty(Main.sessionMode, 'isLocked', { value: true, configurable: true });
+            if (on)
+                Main.extensionManager.enableExtension(PEAR_UP_UUID);
+            else
+                Main.extensionManager.disableExtension(PEAR_UP_UUID);
+            for (let attempt = 0; attempt < 100; attempt++) {
+                await new Promise(resolve => GLib.timeout_add(GLib.PRIORITY_DEFAULT, 20, () => {
+                    resolve();
+                    return GLib.SOURCE_REMOVE;
+                }));
+                const refresh = batteryRefresh();
+                if (this._export && (on ? refresh && refresh !== before : !refresh)) {
+                    done = true;
+                    break;
+                }
+            }
+        } catch (error) {
+            invocation.return_dbus_error('io.github.maddinek.PearUpTestHook.SwitchFailed', String(error));
+            return;
         } finally {
             if (locked) {
                 delete Main.sessionMode.isLocked;
@@ -2562,7 +2582,7 @@ export default class TestHookExtension extends Extension {
                     Object.defineProperty(Main.sessionMode, 'isLocked', own);
             }
         }
-        return !batteryRefresh();
+        invocation.return_value(new GLib.Variant('(b)', [done]));
     }
 
     RestoreDisplayConfig() {

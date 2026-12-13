@@ -1,6 +1,37 @@
-// Builtin File / Edit / View / Go / Window / Help trees. Dispatch lives in
+// File / Edit / View / Go / Window / Help and custom menus. Dispatch lives in
 // menuManager; this file only describes what to show.
 //
+// Both the shell and the editor read these settings. A malformed entry
+// should leave the other menus usable, including unfinished rows in prefs.
+function menuRecords(value) {
+    return Array.isArray(value) ? value.filter(item =>
+        item && typeof item === 'object' && !Array.isArray(item) &&
+        (item.label === undefined || typeof item.label === 'string')) : [];
+}
+
+function parseRecords(raw) {
+    try {
+        return menuRecords(JSON.parse(raw));
+    } catch {
+        return [];
+    }
+}
+
+function validItem(item) {
+    return item.value === undefined || typeof item.value === 'string';
+}
+
+export function customMenuSections(raw) {
+    return parseRecords(raw).map(section => ({
+        ...section,
+        items: menuRecords(section.items).filter(validItem),
+    }));
+}
+
+export function systemMenuItems(raw) {
+    return parseRecords(raw).filter(validItem);
+}
+
 // Desktop ids and wm classes are compared as whole tokens. Matching a
 // substring of the window title would treat any app with "Files" in the
 // name as Nautilus, which is how those actions used to leak onto everything.
@@ -62,14 +93,14 @@ export function fileManagerName(configured, appName) {
     return (configured ?? '').trim() || appName || 'Files';
 }
 
-export function fileMenu(isFiles, managerName) {
+export function fileMenu(isFiles, managerName, desktop = false) {
     if (isFiles) {
         return {
             type: 'submenu',
             label: 'File',
             children: [
                 { label: `New ${managerName} Window`, action: 'new-file-manager-win' },
-                { label: 'New Folder', action: 'new-folder' },
+                { label: 'New Folder', action: desktop ? 'new-desktop-folder' : 'new-folder' },
                 { label: 'New Tab', action: 'new-tab' },
                 { label: 'Open', action: 'virtual-open' },
                 { label: 'Open With', action: 'native-open-with' },

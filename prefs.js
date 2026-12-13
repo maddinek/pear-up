@@ -11,6 +11,7 @@ import PangoCairo from 'gi://PangoCairo';
 
 import { ExtensionPreferences } from 'resource:///org/gnome/Shell/Extensions/js/extensions/prefs.js';
 import * as Config from 'resource:///org/gnome/Shell/Extensions/js/misc/config.js';
+import { customMenuSections, systemMenuItems } from './menuTemplates.js';
 import {
     STEAM_BUTTONS_KEY,
     applySteamButtons,
@@ -875,27 +876,30 @@ export default class GlobalMenuPreferences extends ExtensionPreferences {
     // Text entries fire on every keystroke, and several of these settings make
     // the extension rebuild the whole menu bar — so writing per character makes
     // the panel flicker and closes any open menu. Wait for a pause instead.
-    _onTextSettled(row, write) {
+    _onTextSettled(row, write, pending = null) {
         let pendingId = 0;
+        const commit = () => {
+            pendingId = 0;
+            pending?.delete(flush);
+            write();
+            return GLib.SOURCE_REMOVE;
+        };
+        const flush = () => {
+            if (pendingId) {
+                GLib.source_remove(pendingId);
+                commit();
+            }
+        };
 
         row.connect('notify::text', () => {
             if (pendingId)
                 GLib.source_remove(pendingId);
-            pendingId = GLib.timeout_add(GLib.PRIORITY_DEFAULT, 400, () => {
-                pendingId = 0;
-                write();
-                return GLib.SOURCE_REMOVE;
-            });
+            pending?.add(flush);
+            pendingId = GLib.timeout_add(GLib.PRIORITY_DEFAULT, 400, commit);
         });
 
         // A half-typed value must not be lost if the window closes first.
-        row.connect('destroy', () => {
-            if (pendingId) {
-                GLib.source_remove(pendingId);
-                pendingId = 0;
-                write();
-            }
-        });
+        row.connect('destroy', flush);
     }
 
     // Type, color, icons and cursor as macOS has them. None of it is Pear Up's
@@ -5274,15 +5278,15 @@ export default class GlobalMenuPreferences extends ExtensionPreferences {
         const addButton = new Gtk.Button({ icon_name: 'list-add-symbolic', valign: Gtk.Align.CENTER, css_classes: ['flat'] });
         group.set_header_suffix(addButton);
 
-        const loadItems = () => {
-            try {
-                let items = JSON.parse(settings.get_string('system-menu-custom-items') || '[]');
-                return Array.isArray(items) ? items : [];
-            } catch {
-                return [];
-            }
-        };
+        const loadItems = () => systemMenuItems(settings.get_string('system-menu-custom-items'));
         const saveItems = (items) => settings.set_string('system-menu-custom-items', JSON.stringify(items));
+        // Flush while the captured indices still point to the original rows.
+        // By the time the widgets are destroyed a neighbour may own that slot.
+        const pending = new Set();
+        const beforeRebuild = () => {
+            pending.forEach(flush => flush());
+            return loadItems();
+        };
 
         let rows = [];
 
@@ -5321,10 +5325,10 @@ export default class GlobalMenuPreferences extends ExtensionPreferences {
                     saveItems(current);
                 };
 
-                this._onTextSettled(labelEntry, persist);
-                this._onTextSettled(valueEntry, persist);
+                this._onTextSettled(labelEntry, persist, pending);
+                this._onTextSettled(valueEntry, persist, pending);
                 removeButton.connect('clicked', () => {
-                    let current = loadItems();
+                    let current = beforeRebuild();
                     current.splice(index, 1);
                     saveItems(current);
                     rebuildRows();
@@ -5339,7 +5343,7 @@ export default class GlobalMenuPreferences extends ExtensionPreferences {
         };
 
         addButton.connect('clicked', () => {
-            let current = loadItems();
+            let current = beforeRebuild();
             current.push({ label: 'New Item', value: '' });
             saveItems(current);
             rebuildRows();
@@ -5438,17 +5442,13 @@ export default class GlobalMenuPreferences extends ExtensionPreferences {
         const addSectionButton = new Gtk.Button({ icon_name: 'list-add-symbolic', valign: Gtk.Align.CENTER, css_classes: ['flat'] });
         group.set_header_suffix(addSectionButton);
 
-        const loadSections = () => {
-            try {
-                // Valid JSON that is not an array would otherwise throw later,
-                // at sections.forEach; mirror loadItems() and fall back to [].
-                const sections = JSON.parse(settings.get_string('custom-menus') || '[]');
-                return Array.isArray(sections) ? sections : [];
-            } catch {
-                return [];
-            }
-        };
+        const loadSections = () => customMenuSections(settings.get_string('custom-menus'));
         const saveSections = (sections) => settings.set_string('custom-menus', JSON.stringify(sections));
+        const pending = new Set();
+        const beforeRebuild = () => {
+            pending.forEach(flush => flush());
+            return loadSections();
+        };
 
         let sectionRows = [];
 
@@ -5474,7 +5474,7 @@ export default class GlobalMenuPreferences extends ExtensionPreferences {
 
                 let removeSectionButton = new Gtk.Button({ icon_name: 'user-trash-symbolic', valign: Gtk.Align.CENTER, css_classes: ['flat'] });
                 removeSectionButton.connect('clicked', () => {
-                    let current = loadSections();
+                    let current = beforeRebuild();
                     current.splice(sectionIndex, 1);
                     saveSections(current);
                     rebuildSections();
@@ -5487,9 +5487,11 @@ export default class GlobalMenuPreferences extends ExtensionPreferences {
                     () => expander.set_title(labelRow.get_text() || 'Untitled Menu'));
                 this._onTextSettled(labelRow, () => {
                     let current = loadSections();
+                    if (!current[sectionIndex])
+                        return;
                     current[sectionIndex].label = labelRow.get_text();
                     saveSections(current);
-                });
+                }, pending);
                 expander.add_row(labelRow);
 
                 let items = section.items || [];
@@ -5528,14 +5530,14 @@ export default class GlobalMenuPreferences extends ExtensionPreferences {
                         saveSections(current);
                     };
 
-                    this._onTextSettled(labelEntry, persistItem);
+                    this._onTextSettled(labelEntry, persistItem, pending);
                     kindDropdown.connect('notify::selected', () => {
                         valueEntry.set_placeholder_text(kindDropdown.selected === 1 ? '<Control><Alt>t' : 'command --flag');
                         persistItem();
                     });
-                    this._onTextSettled(valueEntry, persistItem);
+                    this._onTextSettled(valueEntry, persistItem, pending);
                     removeItemButton.connect('clicked', () => {
-                        let current = loadSections();
+                        let current = beforeRebuild();
                         current[sectionIndex].items.splice(itemIndex, 1);
                         saveSections(current);
                         rebuildSections();
@@ -5551,8 +5553,7 @@ export default class GlobalMenuPreferences extends ExtensionPreferences {
                 let addItemRow = new Adw.ActionRow({ title: 'Add Item' });
                 let addItemButton = new Gtk.Button({ icon_name: 'list-add-symbolic', valign: Gtk.Align.CENTER, css_classes: ['flat'] });
                 addItemButton.connect('clicked', () => {
-                    let current = loadSections();
-                    if (!current[sectionIndex].items) current[sectionIndex].items = [];
+                    let current = beforeRebuild();
                     current[sectionIndex].items.push({ label: 'New Item', kind: 'command', value: '' });
                     saveSections(current);
                     rebuildSections();
@@ -5567,7 +5568,7 @@ export default class GlobalMenuPreferences extends ExtensionPreferences {
         };
 
         addSectionButton.connect('clicked', () => {
-            let current = loadSections();
+            let current = beforeRebuild();
             current.push({ label: `Custom ${current.length + 1}`, enabled: true, items: [] });
             saveSections(current);
             rebuildSections();

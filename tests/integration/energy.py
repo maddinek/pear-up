@@ -48,18 +48,12 @@ FRAME_SLACK = 3
 WAKEUP_SLACK = 15
 
 
-def shell_pid():
-    """The gnome-shell this container started: the only one in here."""
-    for entry in os.listdir("/proc"):
-        if not entry.isdigit():
-            continue
-        try:
-            with open(f"/proc/{entry}/comm", encoding="utf-8") as handle:
-                if handle.read().strip() == "gnome-shell":
-                    return int(entry)
-        except OSError:
-            continue
-    return None
+def shell_pid(bus):
+    """Measure the shell hosting our test hook, even beside a live desktop."""
+    return bus.call_sync(
+        "org.freedesktop.DBus", "/org/freedesktop/DBus", "org.freedesktop.DBus",
+        "GetConnectionUnixProcessID", GLib.Variant("(s)", (HOOK_NAME,)),
+        GLib.VariantType.new("(u)"), Gio.DBusCallFlags.NONE, 15000, None).unpack()[0]
 
 
 class Meter:
@@ -131,7 +125,7 @@ class Energy:
     def __init__(self, bus, uuid):
         self._bus = bus
         self._uuid = uuid
-        pid = shell_pid()
+        pid = shell_pid(bus)
         self.meter = Meter(pid) if pid else None
 
     def call(self, name, path, interface, method, args=None, signature="()", timeout=15000):

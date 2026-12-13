@@ -738,6 +738,9 @@ it back when they are switched off.
 
 ### Changed
 
+- Switching to Files and back keeps the menu bar buttons. File and Go
+  refresh their items the next time you open them.
+
 - **Less work when you switch apps.** The menu bar is kept when another app
   with the same menus comes to the front, with only the app menu's name
   changing (a sync went from 4.6 ms to 0.7 ms); a menu left open closes when
@@ -824,6 +827,16 @@ it back when they are switched off.
   `PEAR_UP_ENERGY=60|idle|focus tests/integration/run.sh` measures it.
 
 ### Fixed
+
+- Disabling Pear Up with its search icon grouped beside Quick Settings could
+  crash GNOME Shell. Pear Up now forgets the icon when it is destroyed.
+- **File → New Folder** uses the focused file manager's shortcut. It creates
+  a folder on the desktop only when invoked from the desktop menus.
+  Opening a menu prepares the keyboard so the first shortcut reaches the app.
+- A malformed custom menu no longer prevents startup. Adding or removing a
+  row while typing saves pending edits before the other commands move.
+- Dragging a screenshot thumbnail away no longer triggers Clutter warnings
+  when the pointer leaves the card.
 
 - **A three-finger swipe the closing way from the desktop no longer throws**
   "Invalid overview shown transition from HIDDEN to HIDING" or leaves the
